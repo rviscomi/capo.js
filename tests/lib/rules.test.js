@@ -71,6 +71,17 @@ describe("rules.js", () => {
       assert.strictEqual(isMeta(element, adapter), true);
     });
 
+    it("should detect meta text-scale", () => {
+      const scaleElement = createElement('<meta name="text-scale" content="scale">');
+      assert.strictEqual(isMeta(scaleElement, adapter), true);
+
+      const legacyElement = createElement('<meta name="text-scale" content="legacy">');
+      assert.strictEqual(isMeta(legacyElement, adapter), true);
+
+      const uppercaseElement = createElement('<meta name="TEXT-SCALE" content="scale">');
+      assert.strictEqual(isMeta(uppercaseElement, adapter), true);
+    });
+
     it("should detect high-priority http-equiv values", () => {
       META_HTTP_EQUIV_KEYWORDS.forEach((keyword) => {
         const element = createElement(`<meta http-equiv="${keyword}" content="test">`);
@@ -415,6 +426,11 @@ describe("rules.js", () => {
         html: '<meta name="viewport" content="width=device-width">',
         expected: ElementWeights.META,
         type: "META (viewport)",
+      },
+      {
+        html: '<meta name="text-scale" content="scale">',
+        expected: ElementWeights.META,
+        type: "META (text-scale)",
       },
       { html: "<title>Test</title>", expected: ElementWeights.TITLE, type: "TITLE" },
       {

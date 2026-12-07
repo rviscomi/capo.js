@@ -50,8 +50,11 @@ export function isMeta(element, adapter) {
   }
 
   const name = adapter.getAttribute(element, "name");
-  if (name && name.toLowerCase() === "viewport") {
-    return true;
+  if (name) {
+    const normalizedName = name.toLowerCase();
+    if (normalizedName === "viewport" || normalizedName === "text-scale") {
+      return true;
+    }
   }
 
   const httpEquiv = adapter.getAttribute(element, "http-equiv");
