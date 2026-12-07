@@ -1,28 +1,79 @@
 import fs from "fs";
 import path from "path";
+import { fileURLToPath } from "url";
 
-const { CHROME_CLIENT_ID, CHROME_CLIENT_SECRET, CHROME_REFRESH_TOKEN, CHROME_EXTENSION_ID } = process.env;
+export const REQUIRED_ENV = [
+  "CHROME_CLIENT_ID",
+  "CHROME_CLIENT_SECRET",
+  "CHROME_REFRESH_TOKEN",
+  "CHROME_PUBLISHER_ID",
+  "CHROME_EXTENSION_ID",
+];
 
-const requiredEnv = ["CHROME_CLIENT_ID", "CHROME_CLIENT_SECRET", "CHROME_REFRESH_TOKEN", "CHROME_EXTENSION_ID"];
+export const DEFAULT_ZIP_PATH = path.resolve("dist/chrome.zip");
 
-const missingEnv = requiredEnv.filter((name) => !process.env[name]);
-if (missingEnv.length > 0) {
-  console.error(`❌ Error: Missing required environment variables: ${missingEnv.join(", ")}`);
-  process.exit(1);
+/**
+ * @typedef {object} PublishConfig
+ * @property {string} clientId
+ * @property {string} clientSecret
+ * @property {string} refreshToken
+ * @property {string} publisherId
+ * @property {string} extensionId
+ * @property {string} itemPath
+ * @property {string} uploadUrl
+ * @property {string} baseUrl
+ * @property {string} statusUrl
+ * @property {string} publishUrl
+ */
+
+/**
+ * @param {NodeJS.ProcessEnv | Record<string, string | undefined>} [env]
+ * @returns {PublishConfig}
+ */
+export function getConfig(env = process.env) {
+  const missingEnv = REQUIRED_ENV.filter((name) => !env[name]);
+  if (missingEnv.length > 0) {
+    throw new Error(`Missing required environment variables: ${missingEnv.join(", ")}`);
+  }
+
+  const {
+    CHROME_CLIENT_ID: clientId,
+    CHROME_CLIENT_SECRET: clientSecret,
+    CHROME_REFRESH_TOKEN: refreshToken,
+    CHROME_PUBLISHER_ID: publisherId,
+    CHROME_EXTENSION_ID: extensionId,
+  } = env;
+
+  const itemPath = `publishers/${publisherId}/items/${extensionId}`;
+  const uploadUrl = `https://chromewebstore.googleapis.com/upload/v2/${itemPath}:upload`;
+  const baseUrl = `https://chromewebstore.googleapis.com/v2/${itemPath}`;
+  const statusUrl = `${baseUrl}:fetchStatus`;
+  const publishUrl = `${baseUrl}:publish`;
+
+  return {
+    clientId: /** @type {string} */ (clientId),
+    clientSecret: /** @type {string} */ (clientSecret),
+    refreshToken: /** @type {string} */ (refreshToken),
+    publisherId: /** @type {string} */ (publisherId),
+    extensionId: /** @type {string} */ (extensionId),
+    itemPath,
+    uploadUrl,
+    baseUrl,
+    statusUrl,
+    publishUrl,
+  };
 }
 
-const ZIP_PATH = path.resolve("dist/chrome.zip");
-if (!fs.existsSync(ZIP_PATH)) {
-  console.error(`❌ Error: Zip file not found at ${ZIP_PATH}. Run 'npm run build' first.`);
-  process.exit(1);
-}
-
-async function getAccessToken() {
+/**
+ * @param {PublishConfig} config
+ * @returns {Promise<string>}
+ */
+export async function getAccessToken(config) {
   console.log("🔑 Requesting OAuth2 access token...");
   const params = new URLSearchParams({
-    client_id: CHROME_CLIENT_ID,
-    client_secret: CHROME_CLIENT_SECRET,
-    refresh_token: CHROME_REFRESH_TOKEN,
+    client_id: config.clientId,
+    client_secret: config.clientSecret,
+    refresh_token: config.refreshToken,
     grant_type: "refresh_token",
   });
 
@@ -43,21 +94,88 @@ async function getAccessToken() {
   return data.access_token;
 }
 
-async function uploadPackage(accessToken) {
-  console.log(`📦 Uploading package (${ZIP_PATH}) to Chrome Web Store item ${CHROME_EXTENSION_ID}...`);
-  const zipBuffer = fs.readFileSync(ZIP_PATH);
-
-  const res = await fetch(`https://www.googleapis.com/upload/chromewebstore/v1.1/items/${CHROME_EXTENSION_ID}`, {
-    method: "PUT",
+/**
+ * @param {string} accessToken
+ * @param {PublishConfig} config
+ * @returns {Promise<any>}
+ */
+export async function fetchStatus(accessToken, config) {
+  const res = await fetch(config.statusUrl, {
     headers: {
       Authorization: `Bearer ${accessToken}`,
-      "x-goog-api-version": "2",
+    },
+  });
+
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(`Status check failed (HTTP ${res.status}): ${JSON.stringify(data, null, 2)}`);
+  }
+
+  return data;
+}
+
+/**
+ * @param {string} accessToken
+ * @param {PublishConfig} config
+ * @param {{ maxAttempts?: number, delayMs?: number }} [options]
+ * @returns {Promise<any>}
+ */
+export async function waitForUpload(accessToken, config, { maxAttempts = 12, delayMs = 5000 } = {}) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    if (delayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+    const data = await fetchStatus(accessToken, config);
+
+    const state = data.lastAsyncUploadState;
+    if (state === "SUCCEEDED") {
+      return data;
+    }
+    if (state !== "IN_PROGRESS") {
+      throw new Error(`Async upload failed with state '${state}': ${JSON.stringify(data, null, 2)}`);
+    }
+    console.log(`⏳ Upload still in progress (attempt ${attempt}/${maxAttempts})...`);
+  }
+
+  throw new Error("Timed out waiting for Chrome Web Store upload to finish processing.");
+}
+
+/**
+ * @param {string} accessToken
+ * @param {PublishConfig} config
+ * @param {{ zipPath?: string, maxAttempts?: number, delayMs?: number }} [options]
+ * @returns {Promise<any>}
+ */
+export async function uploadPackage(
+  accessToken,
+  config,
+  { zipPath = DEFAULT_ZIP_PATH, maxAttempts = 12, delayMs = 5000 } = {},
+) {
+  console.log(`📦 Uploading package (${zipPath}) to Chrome Web Store item ${config.extensionId}...`);
+  const zipBuffer = fs.readFileSync(zipPath);
+
+  const res = await fetch(config.uploadUrl, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/zip",
     },
     body: zipBuffer,
   });
 
   const data = await res.json();
-  if (!res.ok || data.uploadState !== "SUCCESS") {
+  if (!res.ok) {
+    throw new Error(`Package upload failed (HTTP ${res.status}): ${JSON.stringify(data, null, 2)}`);
+  }
+
+  if (data.uploadState === "IN_PROGRESS") {
+    console.log("⏳ Upload accepted and processing asynchronously...");
+    const statusData = await waitForUpload(accessToken, config, { maxAttempts, delayMs });
+    console.log("✅ Package uploaded successfully.");
+    return statusData;
+  }
+
+  if (data.uploadState !== "SUCCEEDED") {
     throw new Error(`Package upload failed: ${JSON.stringify(data, null, 2)}`);
   }
 
@@ -65,36 +183,67 @@ async function uploadPackage(accessToken) {
   return data;
 }
 
-async function publishItem(accessToken) {
-  console.log(`🚀 Submitting item ${CHROME_EXTENSION_ID} for review / publishing...`);
-  const res = await fetch(`https://www.googleapis.com/chromewebstore/v1.1/items/${CHROME_EXTENSION_ID}/publish`, {
+/**
+ * @param {string} accessToken
+ * @param {PublishConfig} config
+ * @returns {Promise<any>}
+ */
+export async function publishItem(accessToken, config) {
+  console.log(`🚀 Submitting item ${config.extensionId} for review / publishing...`);
+  const res = await fetch(config.publishUrl, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${accessToken}`,
-      "x-goog-api-version": "2",
-      "Content-Length": "0",
+      "Content-Type": "application/json",
     },
+    body: JSON.stringify({}),
   });
 
   const data = await res.json();
-  if (!res.ok || (Array.isArray(data.status) && !data.status.includes("OK"))) {
-    throw new Error(`Publish failed: ${JSON.stringify(data, null, 2)}`);
+  if (!res.ok) {
+    throw new Error(`Publish failed (HTTP ${res.status}): ${JSON.stringify(data, null, 2)}`);
   }
 
   console.log("✅ Item submitted to Chrome Web Store successfully:", data);
   return data;
 }
 
-async function main() {
-  try {
-    const accessToken = await getAccessToken();
-    await uploadPackage(accessToken);
-    await publishItem(accessToken);
-    console.log("🎉 Chrome Web Store update completed successfully!");
-  } catch (error) {
-    console.error("❌ Chrome Web Store publish error:", error.message);
-    process.exit(1);
+export async function main(argv = process.argv.slice(2), env = process.env, { zipPath = DEFAULT_ZIP_PATH } = {}) {
+  const dryRun = argv.includes("--dry-run");
+  const checkStatus = argv.includes("--check-status");
+
+  const config = getConfig(env);
+
+  if (dryRun) {
+    console.log("🧪 Dry run mode — no network requests will be made.");
+    console.log(`Upload: POST ${config.uploadUrl}`);
+    console.log(`Upload payload: <binary zip from ${zipPath}> (Content-Type: application/zip)`);
+    console.log(`Publish: POST ${config.publishUrl}`);
+    console.log(`Publish payload: ${JSON.stringify({})}`);
+    return;
   }
+
+  if (checkStatus) {
+    const accessToken = await getAccessToken(config);
+    console.log(`🔍 Fetching status from ${config.statusUrl}...`);
+    const status = await fetchStatus(accessToken, config);
+    console.log("📋 Item status:", JSON.stringify(status, null, 2));
+    return status;
+  }
+
+  if (!fs.existsSync(zipPath)) {
+    throw new Error(`Zip file not found at ${zipPath}. Run 'npm run build' first.`);
+  }
+
+  const accessToken = await getAccessToken(config);
+  await uploadPackage(accessToken, config, { zipPath });
+  await publishItem(accessToken, config);
+  console.log("🎉 Chrome Web Store update completed successfully!");
 }
 
-main();
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  main().catch((error) => {
+    console.error("❌ Chrome Web Store publish error:", error.message);
+    process.exit(1);
+  });
+}
