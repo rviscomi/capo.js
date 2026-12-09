@@ -65,8 +65,11 @@ describe("Package Exports", () => {
   });
 
   it("should resolve every CJS subpath with shared class identity when dist/cjs is built", async (t) => {
-    const cjsDir = new URL("../dist/cjs/index.js", import.meta.url);
-    if (!fs.existsSync(cjsDir)) {
+    const cjsEntry = new URL("../dist/cjs/index.js", import.meta.url);
+    if (!fs.existsSync(cjsEntry)) {
+      if (process.env.CI) {
+        assert.fail("dist/cjs must be built in CI");
+      }
       t.skip("dist/cjs not built");
       return;
     }
@@ -82,13 +85,23 @@ describe("Package Exports", () => {
         fs.existsSync(new URL(`../${cond.require.types}`, import.meta.url)),
         `Missing CJS types for ${subpath}`,
       );
-      if (fs.existsSync(new URL("../dist/types/index.d.ts", import.meta.url))) {
-        assert.ok(
-          fs.existsSync(new URL(`../${cond.import.types}`, import.meta.url)),
-          `Missing ESM types for ${subpath}`,
-        );
+    }
+
+    // Verify every emitted .d.ts in dist/cjs has a matching compiled .js sibling
+    const cjsRoot = new URL("../dist/cjs/", import.meta.url);
+    /** @param {URL} dir */
+    function checkCjsParity(dir) {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const entryUrl = new URL(entry.name + (entry.isDirectory() ? "/" : ""), dir);
+        if (entry.isDirectory()) {
+          checkCjsParity(entryUrl);
+        } else if (entry.name.endsWith(".d.ts")) {
+          const jsUrl = new URL(entry.name.replace(/\.d\.ts$/, ".js"), dir);
+          assert.ok(fs.existsSync(jsUrl), `Missing compiled CJS module for ${entryUrl.pathname}`);
+        }
       }
     }
+    checkCjsParity(cjsRoot);
 
     const root = req("@rviscomi/capo.js");
     const browser = req("@rviscomi/capo.js/adapters/browser");
@@ -99,11 +112,27 @@ describe("Package Exports", () => {
     );
   });
 
-  it("should exclude extension, web, worker, and archive files from npm package files", async () => {
+  it("should emit ESM type declarations for every export when dist/types is built", async (t) => {
+    const typesEntry = new URL("../dist/types/index.d.ts", import.meta.url);
+    if (!fs.existsSync(typesEntry)) {
+      if (process.env.CI) {
+        assert.fail("dist/types must be built in CI");
+      }
+      t.skip("dist/types not built");
+      return;
+    }
+
     const pkg = JSON.parse(await fs.promises.readFile(new URL("../package.json", import.meta.url), "utf8"));
-    assert.ok(pkg.files.includes("!dist/*.zip"), "Should exclude dist/*.zip");
-    assert.ok(pkg.files.includes("!dist/chrome"), "Should exclude dist/chrome");
-    assert.ok(pkg.files.includes("!dist/firefox"), "Should exclude dist/firefox");
+    for (const [subpath, cond] of Object.entries(pkg.exports)) {
+      assert.ok(fs.existsSync(new URL(`../${cond.import.types}`, import.meta.url)), `Missing ESM types for ${subpath}`);
+    }
+  });
+
+  it("should whitelist only library dist outputs and exclude extension, web, and worker sources", async () => {
+    const pkg = JSON.parse(await fs.promises.readFile(new URL("../package.json", import.meta.url), "utf8"));
+    assert.ok(!pkg.files.includes("dist"), "Should not include raw dist/ directory");
+    assert.ok(pkg.files.includes("dist/cjs"), "Should whitelist dist/cjs");
+    assert.ok(pkg.files.includes("dist/types"), "Should whitelist dist/types");
     assert.ok(pkg.files.includes("!src/extension"), "Should exclude src/extension");
     assert.ok(pkg.files.includes("!src/web"), "Should exclude src/web");
     assert.ok(pkg.files.includes("!src/worker"), "Should exclude src/worker");

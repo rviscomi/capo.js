@@ -23,6 +23,8 @@ jobs:
           npm run typecheck:test
       - name: Run format check
         run: npm run format:check
+      - name: Build CJS and type declarations
+        run: npm run prepublishOnly
       - name: Run root tests
         run: npm test
       - name: Install docs dependencies

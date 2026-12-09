@@ -20,10 +20,8 @@
     "!src/extension",
     "!src/web",
     "!src/worker",
-    "dist",
-    "!dist/*.zip",
-    "!dist/chrome",
-    "!dist/firefox"
+    "dist/cjs",
+    "dist/types"
   ],
   "type": "module",
   "main": "./dist/cjs/index.js",
