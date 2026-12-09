@@ -56,7 +56,12 @@ export function isMeta(element, adapter) {
   const name = adapter.getAttribute(element, "name");
   if (name) {
     const normalizedName = name.toLowerCase();
-    if (normalizedName === "viewport" || normalizedName === "text-scale") {
+    if (
+      normalizedName === "viewport" ||
+      normalizedName === "text-scale" ||
+      normalizedName === "referrer" ||
+      normalizedName === "color-scheme"
+    ) {
       return true;
     }
   }
@@ -111,6 +116,20 @@ export function getRelTokens(element, adapter) {
     return [];
   }
   return rel.trim().toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+/**
+ * Check if element has a blocking attribute containing the "render" token (ASCII whitespace-separated, case-insensitive).
+ * @param {any} element
+ * @param {AdapterInterface} adapter
+ * @returns {boolean}
+ */
+export function hasBlockingRender(element, adapter) {
+  const blocking = adapter.getAttribute(element, "blocking");
+  if (!blocking) {
+    return false;
+  }
+  return blocking.trim().toLowerCase().split(/\s+/).includes("render");
 }
 
 /**
@@ -189,6 +208,9 @@ export function isAsyncScript(element, adapter) {
   if (kind !== "classic" && kind !== "module") {
     return false;
   }
+  if (hasBlockingRender(element, adapter)) {
+    return false;
+  }
   return adapter.hasAttribute(element, "async") && (adapter.hasAttribute(element, "src") || kind === "module");
 }
 
@@ -223,7 +245,16 @@ export function isSyncScript(element, adapter) {
     return false;
   }
 
-  if (getScriptKind(element, adapter) !== "classic") {
+  const kind = getScriptKind(element, adapter);
+  if (kind !== "classic" && kind !== "module") {
+    return false;
+  }
+
+  if (hasBlockingRender(element, adapter)) {
+    return true;
+  }
+
+  if (kind !== "classic") {
     return false;
   }
 
@@ -257,6 +288,9 @@ export function isSyncStyles(element, adapter) {
 
   if (tagName === "link") {
     const relTokens = getRelTokens(element, adapter);
+    if (relTokens.includes("expect") && hasBlockingRender(element, adapter)) {
+      return true;
+    }
     if (relTokens.includes("stylesheet") && !relTokens.includes("alternate")) {
       const media = adapter.getAttribute(element, "media");
       if (media && media.toLowerCase().trim() === "print") {
@@ -300,7 +334,7 @@ export function isDeferScript(element, adapter) {
     return false;
   }
 
-  if (adapter.hasAttribute(element, "async")) {
+  if (adapter.hasAttribute(element, "async") || hasBlockingRender(element, adapter)) {
     return false;
   }
 

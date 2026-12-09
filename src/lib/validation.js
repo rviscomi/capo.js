@@ -1,4 +1,4 @@
-import { isMetaCSP, isOriginTrial } from "./rules.js";
+import { isMetaCSP, isOriginTrial, isTitle } from "./rules.js";
 import { validateCSP } from "./validations/csp.js";
 import { validateOriginTrial } from "./validations/origin-trial.js";
 import { isDefaultStyle, validateDefaultStyle } from "./validations/default-style.js";
@@ -6,6 +6,12 @@ import { isContentType, validateContentType } from "./validations/content-type.j
 import { isHttpEquiv, validateHttpEquiv } from "./validations/http-equiv.js";
 import { isMetaViewport, validateMetaViewport } from "./validations/viewport.js";
 import { isMetaTextScale, validateMetaTextScale } from "./validations/text-scale.js";
+import { validateTitle } from "./validations/title.js";
+import { isBase, validateBase } from "./validations/base.js";
+import { isMetaElement, isMetaColorScheme, validateMeta, validateMetaColorScheme } from "./validations/meta.js";
+import { isLink, validateLink } from "./validations/link.js";
+import { isScript, validateScript } from "./validations/script.js";
+import { isStyle, validateStyle } from "./validations/style.js";
 import {
   isUnnecessaryPreload,
   validateUnnecessaryPreload,
@@ -185,6 +191,8 @@ export function hasValidationWarning(element, adapter, pageOrigin = undefined) {
   // For other checks, we reuse getCustomValidations logic to avoid computing twice.
   // We only run validations for elements that match specific rules.
   if (
+    isTitle(element, adapter) ||
+    isBase(element, adapter) ||
     isOriginTrial(element, adapter) ||
     isMetaCSP(element, adapter) ||
     isDefaultStyle(element, adapter) ||
@@ -192,8 +200,12 @@ export function hasValidationWarning(element, adapter, pageOrigin = undefined) {
     isMetaTextScale(element, adapter) ||
     isContentType(element, adapter) ||
     isHttpEquiv(element, adapter) ||
+    isMetaElement(element, adapter) ||
     isUnnecessaryPreload(element, adapter) ||
-    isInvalidFontPreload(element, adapter)
+    isInvalidFontPreload(element, adapter) ||
+    isLink(element, adapter) ||
+    isScript(element, adapter) ||
+    isStyle(element, adapter)
   ) {
     const validations = getCustomValidations(element, adapter, null, pageOrigin);
     if (validations.warnings && validations.warnings.length > 0) {
@@ -226,6 +238,15 @@ export function getValidationWarnings(head, adapter) {
       warning: `Expected exactly 1 <title> element, found ${titleElementCount}`,
       elements: titleElements,
     });
+  }
+  for (const titleElement of titleElements) {
+    if (!adapter.getTextContent(titleElement)?.trim()) {
+      validationWarnings.push({
+        ruleId: "valid-title",
+        warning: "The <title> element must not be empty or whitespace-only.",
+        element: titleElement,
+      });
+    }
   }
 
   // Check for meta viewport
@@ -260,6 +281,16 @@ export function getValidationWarnings(head, adapter) {
       ruleId: "valid-meta-text-scale",
       warning: `Expected at most 1 <meta name=text-scale> element, found ${metaTextScale.length}`,
       elements: metaTextScale,
+    });
+  }
+
+  // Check for duplicate meta color-scheme
+  const metaColorScheme = children.filter((child) => isMetaColorScheme(child, adapter));
+  if (metaColorScheme.length > 1) {
+    validationWarnings.push({
+      ruleId: "valid-meta-color-scheme",
+      warning: `Expected at most 1 <meta name=color-scheme> element, found ${metaColorScheme.length}`,
+      elements: metaColorScheme,
     });
   }
 
@@ -306,6 +337,14 @@ export function getCustomValidations(element, adapter, parentElement = null, pag
   /** @type {CustomValidationResult[]} */
   const results = [];
 
+  if (isTitle(element, adapter)) {
+    results.push(validateTitle(element, adapter));
+  }
+
+  if (isBase(element, adapter)) {
+    results.push(validateBase(element, adapter, parentElement));
+  }
+
   if (isOriginTrial(element, adapter)) {
     results.push(validateOriginTrial(element, adapter, pageOrigin));
   }
@@ -334,12 +373,32 @@ export function getCustomValidations(element, adapter, parentElement = null, pag
     results.push(validateHttpEquiv(element, adapter));
   }
 
+  if (isMetaColorScheme(element, adapter)) {
+    results.push(validateMetaColorScheme(element, adapter, parentElement));
+  }
+
+  if (isMetaElement(element, adapter)) {
+    results.push(validateMeta(element, adapter, parentElement));
+  }
+
   if (isUnnecessaryPreload(element, adapter, parentElement)) {
     results.push(validateUnnecessaryPreload(element, adapter, parentElement));
   }
 
   if (isInvalidFontPreload(element, adapter)) {
     results.push(validateInvalidFontPreload(element, adapter));
+  }
+
+  if (isLink(element, adapter)) {
+    results.push(validateLink(element, adapter));
+  }
+
+  if (isScript(element, adapter)) {
+    results.push(validateScript(element, adapter));
+  }
+
+  if (isStyle(element, adapter)) {
+    results.push(validateStyle(element, adapter));
   }
 
   if (results.length === 0) {

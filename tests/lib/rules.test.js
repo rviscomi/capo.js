@@ -7,6 +7,7 @@ import {
   isTitle,
   isPreconnect,
   isHighPriorityPreload,
+  hasBlockingRender,
   isAsyncScript,
   isImportStyles,
   isSyncScript,
@@ -80,6 +81,22 @@ describe("rules.js", () => {
 
       const uppercaseElement = createElement('<meta name="TEXT-SCALE" content="scale">');
       assert.strictEqual(isMeta(uppercaseElement, adapter), true);
+    });
+
+    it("should detect meta referrer", () => {
+      const element = createElement('<meta name="referrer" content="no-referrer">');
+      assert.strictEqual(isMeta(element, adapter), true);
+
+      const uppercaseElement = createElement('<meta name="REFERRER" content="origin">');
+      assert.strictEqual(isMeta(uppercaseElement, adapter), true);
+    });
+
+    it("should detect meta color-scheme", () => {
+      const element = createElement('<meta name="color-scheme" content="dark light">');
+      assert.strictEqual(isMeta(element, adapter), true);
+
+      const mixedCaseElement = createElement('<meta name="Color-Scheme" content="light">');
+      assert.strictEqual(isMeta(mixedCaseElement, adapter), true);
     });
 
     it("should detect high-priority http-equiv values", () => {
@@ -188,6 +205,47 @@ describe("rules.js", () => {
       const element = createElement('<script src="app.js" defer></script>');
       assert.strictEqual(isAsyncScript(element, adapter), false);
     });
+
+    it('should NOT detect async scripts with blocking="render"', () => {
+      assert.strictEqual(
+        isAsyncScript(createElement('<script src="analytics.js" async blocking="render"></script>'), adapter),
+        false,
+      );
+      assert.strictEqual(
+        isAsyncScript(createElement('<script type="module" async blocking="render">console.log(1)</script>'), adapter),
+        false,
+      );
+    });
+  });
+
+  describe("hasBlockingRender", () => {
+    it('should detect blocking="render"', () => {
+      assert.strictEqual(
+        hasBlockingRender(createElement('<script src="a.js" blocking="render"></script>'), adapter),
+        true,
+      );
+      assert.strictEqual(
+        hasBlockingRender(createElement('<link rel="expect" href="#a" blocking="RENDER">'), adapter),
+        true,
+      );
+      assert.strictEqual(
+        hasBlockingRender(createElement('<script src="a.js" blocking="  foo  render  bar "></script>'), adapter),
+        true,
+      );
+    });
+
+    it("should NOT detect absent, empty, or non-matching blocking tokens", () => {
+      assert.strictEqual(hasBlockingRender(createElement('<script src="a.js"></script>'), adapter), false);
+      assert.strictEqual(hasBlockingRender(createElement('<script src="a.js" blocking=""></script>'), adapter), false);
+      assert.strictEqual(
+        hasBlockingRender(createElement('<script src="a.js" blocking="   "></script>'), adapter),
+        false,
+      );
+      assert.strictEqual(
+        hasBlockingRender(createElement('<script src="a.js" blocking="render-only"></script>'), adapter),
+        false,
+      );
+    });
   });
 
   describe("isImportStyles", () => {
@@ -257,6 +315,40 @@ describe("rules.js", () => {
       const element = createElement('<script type="speculationrules">{"prefetch": []}</script>');
       assert.strictEqual(isSyncScript(element, adapter), false);
     });
+
+    it('should detect classic and module scripts with blocking="render"', () => {
+      assert.strictEqual(
+        isSyncScript(createElement('<script src="app.js" blocking="render"></script>'), adapter),
+        true,
+      );
+      assert.strictEqual(
+        isSyncScript(createElement('<script src="app.js" async blocking="render"></script>'), adapter),
+        true,
+      );
+      assert.strictEqual(
+        isSyncScript(createElement('<script src="app.js" defer blocking="render"></script>'), adapter),
+        true,
+      );
+      assert.strictEqual(
+        isSyncScript(createElement('<script src="module.js" type="module" blocking="render"></script>'), adapter),
+        true,
+      );
+      assert.strictEqual(
+        isSyncScript(createElement('<script src="module.js" type="module" async blocking="render"></script>'), adapter),
+        true,
+      );
+      assert.strictEqual(
+        isSyncScript(createElement('<script type="module" blocking="render">console.log(1)</script>'), adapter),
+        true,
+      );
+    });
+
+    it('should NOT detect non-JS scripts even with blocking="render"', () => {
+      assert.strictEqual(
+        isSyncScript(createElement('<script type="application/json" blocking="render">{}</script>'), adapter),
+        false,
+      );
+    });
   });
 
   describe("isSyncStyles", () => {
@@ -293,6 +385,25 @@ describe("rules.js", () => {
     it('should NOT detect styles with @import and media="print"', () => {
       const element = createElement('<style media="print">@import url("fonts.css");</style>');
       assert.strictEqual(isSyncStyles(element, adapter), false);
+    });
+
+    it('should detect link rel="expect" with blocking="render"', () => {
+      assert.strictEqual(
+        isSyncStyles(createElement('<link rel="expect" href="#hero" blocking="render">'), adapter),
+        true,
+      );
+      assert.strictEqual(
+        isSyncStyles(createElement('<link rel="expect" href="#hero" blocking="RENDER">'), adapter),
+        true,
+      );
+      assert.strictEqual(
+        isSyncStyles(createElement('<link rel="alternate expect" href="#hero" blocking="other render">'), adapter),
+        true,
+      );
+    });
+
+    it('should NOT detect link rel="expect" without blocking="render"', () => {
+      assert.strictEqual(isSyncStyles(createElement('<link rel="expect" href="#hero">'), adapter), false);
     });
   });
 
@@ -342,6 +453,21 @@ describe("rules.js", () => {
     it("should NOT detect inline scripts", () => {
       const element = createElement('<script>console.log("test")</script>');
       assert.strictEqual(isDeferScript(element, adapter), false);
+    });
+
+    it('should NOT detect defer or module scripts with blocking="render"', () => {
+      assert.strictEqual(
+        isDeferScript(createElement('<script src="app.js" defer blocking="render"></script>'), adapter),
+        false,
+      );
+      assert.strictEqual(
+        isDeferScript(createElement('<script src="module.js" type="module" blocking="render"></script>'), adapter),
+        false,
+      );
+      assert.strictEqual(
+        isDeferScript(createElement('<script type="module" blocking="render">console.log(1)</script>'), adapter),
+        false,
+      );
     });
   });
 
@@ -432,6 +558,16 @@ describe("rules.js", () => {
         expected: ElementWeights.META,
         type: "META (text-scale)",
       },
+      {
+        html: '<meta name="referrer" content="no-referrer">',
+        expected: ElementWeights.META,
+        type: "META (referrer)",
+      },
+      {
+        html: '<meta name="color-scheme" content="dark light">',
+        expected: ElementWeights.META,
+        type: "META (color-scheme)",
+      },
       { html: "<title>Test</title>", expected: ElementWeights.TITLE, type: "TITLE" },
       {
         html: '<link rel="preconnect" href="https://example.com">',
@@ -459,7 +595,32 @@ describe("rules.js", () => {
         type: "IMPORT_STYLES",
       },
       { html: '<script src="app.js"></script>', expected: ElementWeights.SYNC_SCRIPT, type: "SYNC_SCRIPT" },
+      {
+        html: '<script src="app.js" async blocking="render"></script>',
+        expected: ElementWeights.SYNC_SCRIPT,
+        type: "SYNC_SCRIPT (async blocking=render)",
+      },
+      {
+        html: '<script src="app.js" defer blocking="render"></script>',
+        expected: ElementWeights.SYNC_SCRIPT,
+        type: "SYNC_SCRIPT (defer blocking=render)",
+      },
+      {
+        html: '<script src="module.js" type="module" blocking="render"></script>',
+        expected: ElementWeights.SYNC_SCRIPT,
+        type: "SYNC_SCRIPT (module blocking=render)",
+      },
+      {
+        html: '<script src="module.js" type="module" async blocking="render"></script>',
+        expected: ElementWeights.SYNC_SCRIPT,
+        type: "SYNC_SCRIPT (async module blocking=render)",
+      },
       { html: '<link rel="stylesheet" href="styles.css">', expected: ElementWeights.SYNC_STYLES, type: "SYNC_STYLES" },
+      {
+        html: '<link rel="expect" href="#hero" blocking="render">',
+        expected: ElementWeights.SYNC_STYLES,
+        type: "SYNC_STYLES (expect blocking=render)",
+      },
       {
         html: "<style>body { margin: 0; }</style>",
         expected: ElementWeights.SYNC_STYLES,
@@ -494,6 +655,11 @@ describe("rules.js", () => {
       },
       { html: '<meta name="description" content="test">', expected: ElementWeights.OTHER, type: "OTHER" },
       { html: '<link rel="icon" href="favicon.ico">', expected: ElementWeights.OTHER, type: "OTHER (icon)" },
+      {
+        html: '<link rel="expect" href="#hero">',
+        expected: ElementWeights.OTHER,
+        type: "OTHER (expect without blocking=render)",
+      },
     ];
 
     testCases.forEach(({ html, expected, type }) => {
