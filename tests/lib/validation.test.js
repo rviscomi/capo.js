@@ -909,6 +909,21 @@ describe("validation.js", () => {
       // Duplicate imagesrcset-only preloads: first is valid, second is flagged
       assert.strictEqual(hasValidationWarning(preloads[6], adapter), false);
       assert.strictEqual(hasValidationWarning(preloads[7], adapter), true);
+
+      // Whitespace-only href preloads should not trigger no-unnecessary-preload warnings
+      const { head: blankHead } = createDocument(`
+        <link rel="preload" as="script" href="   ">
+        <link rel="preload" as="script" href="   ">
+        <link rel="stylesheet" href="   ">
+      `);
+      const blankPreloads = blankHead.querySelectorAll(PRELOAD_SELECTOR);
+      for (const blankPreload of blankPreloads) {
+        const res = getCustomValidations(blankPreload, adapter, blankHead);
+        assert.strictEqual(
+          (res.warnings || []).some((w) => w.includes("already discoverable")),
+          false,
+        );
+      }
     });
   });
 });

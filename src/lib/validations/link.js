@@ -1,4 +1,4 @@
-import { getRelTokens, VALID_PRELOAD_AS_DESTINATIONS, SCRIPT_LIKE_DESTINATIONS } from "../rules.js";
+import { getRelTokens, VALID_PRELOAD_AS_DESTINATIONS, VALID_MODULEPRELOAD_AS_DESTINATIONS } from "../rules.js";
 
 /**
  * @typedef {import('../../adapters/adapter.js').AdapterInterface} AdapterInterface
@@ -128,8 +128,10 @@ export function validateLink(element, adapter, parentElement = null, pageOrigin 
       warnings.push(`The as="${rawAs}" attribute on <link rel="preload"> is not a valid destination.`);
     }
   } else if (isModulePreload && hasAs) {
-    if (asLower && !SCRIPT_LIKE_DESTINATIONS.has(asLower)) {
-      warnings.push(`The as="${rawAs}" attribute on <link rel="modulepreload"> must be a script-like destination.`);
+    if (!asLower || !VALID_MODULEPRELOAD_AS_DESTINATIONS.has(asLower)) {
+      warnings.push(
+        `The as="${rawAs}" attribute on <link rel="modulepreload"> is not a valid module preload destination.`,
+      );
     }
   } else if (!isPreload && !isModulePreload && hasAs) {
     warnings.push('The as attribute is only valid on <link> elements with rel="preload" or rel="modulepreload".');

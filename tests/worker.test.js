@@ -652,6 +652,35 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
       assert.equal(chunkedRes.status, 200);
       const chunkedText = await chunkedRes.text();
       assert.ok(chunkedText.includes("<title>Huge Spec</title></head><body></body></html>"));
+
+      // 3. 1-byte-per-chunk incremental streaming across comments, unquoted apostrophes, <template>, and <script>
+      const trickyPrefix =
+        "<!DOCTYPE html><html><!-- </head> --><head><meta name=desc content=it's><template></head></template><script>const h = '</head>';</script></head>";
+      const trickyBytes = new TextEncoder().encode(`${trickyPrefix}<body><p>That's body</p>`);
+      globalThis.fetch = async () => {
+        let idx = 0;
+        const stream = new ReadableStream({
+          pull(controller) {
+            if (idx < trickyBytes.length) {
+              controller.enqueue(trickyBytes.subarray(idx, idx + 1));
+              idx++;
+            } else {
+              controller.enqueue(bodyChunk);
+            }
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            "Content-Length": String(16 * 1024 * 1024),
+          },
+        });
+      };
+
+      const byteStreamRes = await worker.fetch(request, {});
+      assert.equal(byteStreamRes.status, 200);
+      assert.equal(await byteStreamRes.text(), `${trickyPrefix}<body></body></html>`);
     } finally {
       globalThis.fetch = originalFetch;
     }

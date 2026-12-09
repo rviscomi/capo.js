@@ -143,6 +143,12 @@ export const SCRIPT_LIKE_DESTINATIONS = new Set([
 ]);
 
 /**
+ * Valid `as` module-preload-destination keywords per WHATWG HTML Living Standard
+ * (§4.6.8.12): `"json"`, `"style"`, `"text"`, or a script-like destination.
+ */
+export const VALID_MODULEPRELOAD_AS_DESTINATIONS = new Set([...SCRIPT_LIKE_DESTINATIONS, "json", "style", "text"]);
+
+/**
  * @param {any} element
  * @param {AdapterInterface} adapter
  * @returns {boolean}
@@ -156,10 +162,10 @@ function hasNonEmptyHref(element, adapter) {
  * Check whether a `<link>` with `preload` or `modulepreload` will actually initiate a fetch.
  * @param {any} element
  * @param {AdapterInterface} adapter
- * @param {string[]} relTokens
+ * @param {string[]} [relTokens]
  * @returns {boolean}
  */
-function isEffectivePreload(element, adapter, relTokens) {
+export function isEffectivePreload(element, adapter, relTokens = getRelTokens(element, adapter)) {
   const hasHref = hasNonEmptyHref(element, adapter);
   const asAttr = adapter.getAttribute(element, "as");
   const asLower = asAttr?.trim().toLowerCase();
@@ -171,7 +177,7 @@ function isEffectivePreload(element, adapter, relTokens) {
     if (asLower === undefined || asLower === "") {
       return true;
     }
-    return SCRIPT_LIKE_DESTINATIONS.has(asLower);
+    return VALID_MODULEPRELOAD_AS_DESTINATIONS.has(asLower);
   }
 
   if (relTokens.includes("preload")) {

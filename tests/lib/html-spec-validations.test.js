@@ -315,6 +315,8 @@ describe("HTML spec validation rules", () => {
       const afterInertOrNomodule = createDocument(dedent`
         <link rel="stylesheet" data-href="/theme.css">
         <link rel="stylesheet" href="">
+        <link rel="preload" href="/missing-as.js">
+        <link rel="stylesheet" imagesrcset="/invalid-stylesheet-srcset.png 1x">
         <script src="/polyfills.js" nomodule></script>
         <meta name="referrer" content="strict-origin-when-cross-origin">
       `);
@@ -400,14 +402,30 @@ describe("HTML spec validation rules", () => {
       const preloadFetchAs = createElement('<link rel="preload" as="fetch" href="/api/data" crossorigin>');
       assert.strictEqual(hasValidationWarning(preloadFetchAs, adapter), false);
 
-      const modulepreloadBadAs = createElement('<link rel="modulepreload" as="style" href="/a.css">');
+      const modulepreloadBadAs = createElement('<link rel="modulepreload" as="image" href="/hero.png">');
       assert.strictEqual(hasValidationWarning(modulepreloadBadAs, adapter), true);
       assert.ok(
-        (getCustomValidations(modulepreloadBadAs, adapter).warnings || []).some((w) => w.includes("script-like")),
+        (getCustomValidations(modulepreloadBadAs, adapter).warnings || []).some((w) =>
+          w.includes("not a valid module preload destination"),
+        ),
       );
 
-      const modulepreloadWorkerAs = createElement('<link rel="modulepreload" as="worker" href="/w.js">');
-      assert.strictEqual(hasValidationWarning(modulepreloadWorkerAs, adapter), false);
+      const modulepreloadEmptyAs = createElement('<link rel="modulepreload" as="" href="/a.js">');
+      assert.strictEqual(hasValidationWarning(modulepreloadEmptyAs, adapter), true);
+      assert.ok(
+        (getCustomValidations(modulepreloadEmptyAs, adapter).warnings || []).some((w) =>
+          w.includes("not a valid module preload destination"),
+        ),
+      );
+
+      for (const validModuleAs of ["worker", "style", "json", "text"]) {
+        const el = createElement(`<link rel="modulepreload" as="${validModuleAs}" href="/m">`);
+        assert.strictEqual(
+          hasValidationWarning(el, adapter),
+          false,
+          `Expected modulepreload as="${validModuleAs}" to be valid`,
+        );
+      }
     });
 
     it("should enforce imagesrcset and imagesizes rules", () => {

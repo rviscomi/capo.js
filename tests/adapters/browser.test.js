@@ -420,6 +420,28 @@ describe("BrowserAdapter", () => {
       const directPos = adapter.getCharacterPosition(directMeta);
       assert.ok(directPos !== null && directPos > 1024);
     });
+
+    it("should resolve exact raw byte offsets past nested <template> blocks and unquoted apostrophe attributes", async () => {
+      setup();
+      const { IO } = await import("../../src/lib/io.js");
+      const { Options } = await import("../../src/lib/options.js");
+
+      const rawHtml = [
+        "<!DOCTYPE html><html><head>",
+        "<meta name=description content=it's>",
+        '<template id="outer"><template id="inner"><div></template><meta name="inside-outer" content="1"></template>',
+        '<meta charset="utf-8">',
+        "<title>Nested Template</title>",
+        "</head><body><p>That's all</p></body></html>",
+      ].join("");
+
+      const io = new IO(document, new Options());
+      io.initFromHTML(rawHtml);
+      const meta = io.getHead().querySelector("meta[charset]");
+      const expectedEnd = rawHtml.indexOf('<meta charset="utf-8">') + '<meta charset="utf-8">'.length;
+      const expectedBytes = new TextEncoder().encode(rawHtml.slice(0, expectedEnd)).byteLength;
+      assert.equal(adapter.getCharacterPosition(meta), expectedBytes);
+    });
   });
 
   describe("stringify", () => {

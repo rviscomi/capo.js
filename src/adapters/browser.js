@@ -7,6 +7,7 @@
  */
 
 import { AdapterInterface } from "./adapter.js";
+import { scanHTMLTokens } from "../lib/html-tokens.js";
 
 /**
  * Browser DOM adapter
@@ -40,8 +41,7 @@ const VOID_ELEMENTS = new Set([
   "wbr",
 ]);
 
-const RAW_HTML_SCAN_RE =
-  /(<!--[\s\S]*?-->)|(<(script|style|title|textarea|xmp|noscript|template)(?=[\s>/])(?:"[^"]*"|'[^']*'|[^>"'])*>[\s\S]*?<\/\3\s*>)|(<\/?)([a-zA-Z][^\s>/]*)((?:"[^"]*"|'[^']*'|[^>"'])*>)/gi;
+const HEAD_RAW_SCAN_TAGS = new Set(["script", "style", "title", "textarea", "xmp", "noscript"]);
 
 /**
  * Locate the exact UTF-8 byte offset of the end of the `targetOccurrence`-th direct
@@ -55,73 +55,93 @@ const RAW_HTML_SCAN_RE =
  * @returns {number | null}
  */
 function findRawHeadChildByteOffset(rawHTML, targetTag, targetOccurrence) {
-  RAW_HTML_SCAN_RE.lastIndex = 0;
   let hasExplicitHead = false;
-  let scanMatch;
-  while ((scanMatch = RAW_HTML_SCAN_RE.exec(rawHTML)) !== null) {
-    if (scanMatch[4] === "<" && scanMatch[5]?.toLowerCase() === "head") {
+  scanHTMLTokens(rawHTML, HEAD_RAW_SCAN_TAGS, (token) => {
+    if (token.type === "open" && token.tagLower === "head") {
       hasExplicitHead = true;
-      break;
+      return false;
     }
-  }
+  });
 
-  RAW_HTML_SCAN_RE.lastIndex = 0;
   let inHead = !hasExplicitHead;
   let enteredHead = !hasExplicitHead;
   let containerDepth = 0;
+  let templateDepth = 0;
   let seen = 0;
-  let match;
+  /** @type {number | null} */
+  let foundByteOffset = null;
 
-  while ((match = RAW_HTML_SCAN_RE.exec(rawHTML)) !== null) {
-    const [full, comment, rawBlock, rawBlockTag, slashPrefix, tagName] = match;
-    if (comment) {
-      continue;
-    }
-
-    if (rawBlock) {
-      if (inHead && containerDepth === 0 && rawBlockTag.toLowerCase() === targetTag) {
+  scanHTMLTokens(rawHTML, HEAD_RAW_SCAN_TAGS, (token) => {
+    if (token.type === "raw") {
+      if (inHead && templateDepth === 0 && containerDepth === 0 && token.tagLower === targetTag) {
         if (seen === targetOccurrence) {
-          return new TextEncoder().encode(rawHTML.slice(0, match.index + full.length)).byteLength;
+          foundByteOffset = new TextEncoder().encode(rawHTML.slice(0, token.end)).byteLength;
+          return false;
         }
         seen++;
       }
-      continue;
+      return;
     }
 
-    const tagLower = tagName.toLowerCase();
-    if (slashPrefix === "</") {
-      if (hasExplicitHead && enteredHead && tagLower === "head") {
-        break;
+    if (token.type === "close") {
+      if (token.tagLower === "template") {
+        if (inHead && templateDepth > 0) {
+          templateDepth--;
+          if (templateDepth === 0 && containerDepth === 0 && targetTag === "template") {
+            if (seen === targetOccurrence) {
+              foundByteOffset = new TextEncoder().encode(rawHTML.slice(0, token.end)).byteLength;
+              return false;
+            }
+            seen++;
+          }
+        }
+        return;
       }
-      if (inHead && !VOID_ELEMENTS.has(tagLower) && containerDepth > 0) {
+      if (templateDepth > 0) {
+        return;
+      }
+      if (hasExplicitHead && enteredHead && token.tagLower === "head") {
+        return false;
+      }
+      if (inHead && !VOID_ELEMENTS.has(token.tagLower) && containerDepth > 0) {
         containerDepth--;
       }
-      continue;
+      return;
     }
 
-    if (hasExplicitHead && !enteredHead && tagLower === "head") {
+    if (hasExplicitHead && !enteredHead && token.tagLower === "head") {
       enteredHead = true;
       inHead = true;
-      continue;
+      return;
     }
 
     if (!inHead) {
-      continue;
+      return;
     }
 
-    if (containerDepth === 0 && tagLower === targetTag && VOID_ELEMENTS.has(tagLower)) {
+    if (token.tagLower === "template") {
+      templateDepth++;
+      return;
+    }
+
+    if (templateDepth > 0) {
+      return;
+    }
+
+    if (containerDepth === 0 && token.tagLower === targetTag && VOID_ELEMENTS.has(token.tagLower)) {
       if (seen === targetOccurrence) {
-        return new TextEncoder().encode(rawHTML.slice(0, match.index + full.length)).byteLength;
+        foundByteOffset = new TextEncoder().encode(rawHTML.slice(0, token.end)).byteLength;
+        return false;
       }
       seen++;
     }
 
-    if (!VOID_ELEMENTS.has(tagLower) && !full.endsWith("/>")) {
+    if (!VOID_ELEMENTS.has(token.tagLower) && !token.selfClosing) {
       containerDepth++;
     }
-  }
+  });
 
-  return null;
+  return foundByteOffset;
 }
 
 /**

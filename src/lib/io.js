@@ -1,4 +1,5 @@
 import { getInvalidBackgroundColor } from "./colors.js";
+import { scanHTMLTokens } from "./html-tokens.js";
 
 /**
  * Escape a string for use inside a double-quoted CSS attribute selector value.
@@ -57,8 +58,7 @@ function unescapeCSS(str) {
  * @property {string[]} styles
  */
 
-const HTML_TOKEN_RE =
-  /(<!--[\s\S]*?-->)|(<(script|style|title|textarea|xmp)(?=[\s>/])(?:"[^"]*"|'[^']*'|[^>"'])*>[\s\S]*?<\/\3\s*>)|(<\/?)head(?=[\s>/])((?:"[^"]*"|'[^']*'|[^>"'])*>)|(<\/?[a-zA-Z][^\s>/]*(?:"[^"]*"|'[^']*'|[^>"'])*>)/gi;
+const RAWTEXT_AND_RCDATA_TAGS = new Set(["script", "style", "title", "textarea", "xmp"]);
 
 export class IO {
   /**
@@ -82,14 +82,14 @@ export class IO {
    * @returns {boolean}
    */
   static hasHeadTag(html) {
-    HTML_TOKEN_RE.lastIndex = 0;
-    let match;
-    while ((match = HTML_TOKEN_RE.exec(html)) !== null) {
-      if (match[4] !== undefined && match[4] === "<") {
-        return true;
+    let found = false;
+    scanHTMLTokens(html, RAWTEXT_AND_RCDATA_TAGS, (token) => {
+      if (token.type === "open" && token.tagLower === "head") {
+        found = true;
+        return false;
       }
-    }
-    return false;
+    });
+    return found;
   }
 
   /**
@@ -98,19 +98,26 @@ export class IO {
    */
   static formatStaticHeadHTML(html) {
     let hasOpenHead = false;
-    const rewritten = html.replace(
-      HTML_TOKEN_RE,
-      (match, comment, rawBlock, _rawTag, headPrefix, headRest, otherTag) => {
-        if (comment || rawBlock || otherTag) {
-          return match;
-        }
-        if (headPrefix === "<") {
+    /** @type {Array<{ nameStart: number, nameEnd: number }>} */
+    const headSpans = [];
+
+    scanHTMLTokens(html, RAWTEXT_AND_RCDATA_TAGS, (token) => {
+      if ((token.type === "open" || token.type === "close") && token.tagLower === "head") {
+        if (token.type === "open") {
           hasOpenHead = true;
         }
-        return `${headPrefix}static-head${headRest}`;
-      },
-    );
+        headSpans.push({ nameStart: token.nameStart, nameEnd: token.nameEnd });
+      }
+    });
+
     if (hasOpenHead) {
+      let rewritten = "";
+      let cursor = 0;
+      for (const span of headSpans) {
+        rewritten += html.slice(cursor, span.nameStart) + "static-head";
+        cursor = span.nameEnd;
+      }
+      rewritten += html.slice(cursor);
       return rewritten;
     }
     return `<static-head>${html}</static-head>`;

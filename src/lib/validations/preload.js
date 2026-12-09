@@ -16,6 +16,7 @@ import { getRelTokens, getScriptKind } from "../rules.js";
 export function findElementWithSource(parent, sourceUrl, excludeElement, adapter) {
   const children = adapter.getChildren(parent);
   const excludeIndex = children.indexOf(excludeElement);
+  const excludeHref = (sourceUrl || "").trim();
 
   for (let i = 0; i < children.length; i++) {
     const child = children[i];
@@ -34,8 +35,7 @@ export function findElementWithSource(parent, sourceUrl, excludeElement, adapter
 
       if (childIsPreload) {
         // Flag duplicate preloads only on the 2nd+ occurrence when href, as, media, and imagesrcset all match
-        const childHref = adapter.getAttribute(child, "href") || "";
-        const excludeHref = sourceUrl || "";
+        const childHref = (adapter.getAttribute(child, "href") || "").trim();
         const childSrcset = (adapter.getAttribute(child, "imagesrcset") || "").trim();
         const excludeSrcset = (adapter.getAttribute(excludeElement, "imagesrcset") || "").trim();
         if (
@@ -56,7 +56,7 @@ export function findElementWithSource(parent, sourceUrl, excludeElement, adapter
         continue;
       }
 
-      if (!sourceUrl || !relTokens.includes("stylesheet") || relTokens.includes("alternate")) {
+      if (!excludeHref || !relTokens.includes("stylesheet") || relTokens.includes("alternate")) {
         continue;
       }
       const media = adapter.getAttribute(child, "media");
@@ -64,14 +64,14 @@ export function findElementWithSource(parent, sourceUrl, excludeElement, adapter
         continue;
       }
 
-      const childHref = adapter.getAttribute(child, "href");
-      if (childHref === sourceUrl) {
+      const childHref = adapter.getAttribute(child, "href")?.trim();
+      if (childHref === excludeHref) {
         return child;
       }
     }
 
     if (tagName === "script") {
-      if (!sourceUrl) {
+      if (!excludeHref) {
         continue;
       }
       const kind = getScriptKind(child, adapter);
@@ -81,8 +81,8 @@ export function findElementWithSource(parent, sourceUrl, excludeElement, adapter
       if (kind === "classic" && adapter.hasAttribute(child, "nomodule")) {
         continue;
       }
-      const src = adapter.getAttribute(child, "src");
-      if (src === sourceUrl) {
+      const src = adapter.getAttribute(child, "src")?.trim();
+      if (src === excludeHref) {
         return child;
       }
     }
@@ -106,7 +106,7 @@ export function isUnnecessaryPreload(element, adapter, parentElement = null) {
   if (!relTokens.includes("preload") && !relTokens.includes("modulepreload")) {
     return false;
   }
-  const href = adapter.getAttribute(element, "href");
+  const href = adapter.getAttribute(element, "href")?.trim();
   const imagesrcset = adapter.getAttribute(element, "imagesrcset")?.trim();
   if (!href && !imagesrcset) {
     return false;
@@ -147,7 +147,7 @@ export function isInvalidFontPreload(element, adapter) {
  * @returns {CustomValidationResult}
  */
 export function validateUnnecessaryPreload(element, adapter, parentElement = null) {
-  const href = adapter.getAttribute(element, "href");
+  const href = adapter.getAttribute(element, "href")?.trim();
   const imagesrcset = adapter.getAttribute(element, "imagesrcset")?.trim();
   if (!href && !imagesrcset) {
     return { ruleId: "no-unnecessary-preload", warnings: [] };

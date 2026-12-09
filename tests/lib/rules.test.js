@@ -783,13 +783,23 @@ describe("rules.js", () => {
         '<link rel="preload" href="/a.js" as="">',
         '<link rel="preload" href="/a.css" as="stylesheet" fetchpriority="high">',
         '<link rel="modulepreload">',
-        '<link rel="modulepreload" href="/a.css" as="style">',
+        '<link rel="modulepreload" href="/hero.png" as="image">',
+        '<link rel="modulepreload" href="/font.woff2" as="font">',
         '<link rel="prefetch">',
         '<link rel="dns-prefetch">',
         '<link rel="prerender" href="">',
         '<link rel="expect" blocking="render">',
       ]) {
         assert.strictEqual(getWeight(createElement(html), adapter), ElementWeights.OTHER, `Expected OTHER for ${html}`);
+      }
+
+      // WHATWG modulepreload destinations ("style", "json", "text", and script-like) remain weighted
+      for (const asDest of ["style", "json", "text", "worker"]) {
+        assert.strictEqual(
+          getWeight(createElement(`<link rel="modulepreload" href="/mod.${asDest}" as="${asDest}">`), adapter),
+          ElementWeights.PRELOAD,
+          `Expected PRELOAD for modulepreload as="${asDest}"`,
+        );
       }
 
       // Valid imagesrcset-only image preload should still be weighted as PRELOAD / PRECONNECT (high priority)

@@ -1,4 +1,4 @@
-import { getRelTokens, getScriptKind, isMetaCSP, isOriginTrial } from "../rules.js";
+import { getRelTokens, getScriptKind, isEffectivePreload, isMetaCSP, isOriginTrial } from "../rules.js";
 import { isContentType } from "./content-type.js";
 import { isDefaultStyle } from "./default-style.js";
 import { isMetaTextScale } from "./text-scale.js";
@@ -57,16 +57,21 @@ const INLINE_MODULE_FETCH_RE = /\bimport\b|\bexport\b[\s\S]*?\bfrom\b/;
 function initiatesSubresourceFetch(element, adapter) {
   const tagName = adapter.getTagName(element);
   if (tagName === "link") {
-    const href = adapter.getAttribute(element, "href");
-    const srcset = adapter.getAttribute(element, "imagesrcset");
-    if ((!href || href.trim() === "") && (!srcset || srcset.trim() === "")) {
-      return false;
-    }
     if (adapter.hasAttribute(element, "disabled")) {
       return false;
     }
     const relTokens = getRelTokens(element, adapter);
-    return relTokens.some((token) => FETCHING_LINK_RELS.has(token));
+    if (
+      (relTokens.includes("preload") || relTokens.includes("modulepreload")) &&
+      isEffectivePreload(element, adapter, relTokens)
+    ) {
+      return true;
+    }
+    const href = adapter.getAttribute(element, "href");
+    if (!href || href.trim() === "") {
+      return false;
+    }
+    return relTokens.some((token) => token !== "preload" && token !== "modulepreload" && FETCHING_LINK_RELS.has(token));
   }
   if (tagName === "script") {
     const kind = getScriptKind(element, adapter);
