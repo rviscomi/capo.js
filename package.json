@@ -137,7 +137,7 @@
     "build:types": "node -e \"import('fs').then(fs => fs.rmSync('dist/types', { recursive: true, force: true }))\" && tsc -p tsconfig.json",
     "watch": "parcel watch",
     "build": "npm run build:cjs && npm run build:types && parcel build && node scripts/build-extension.js",
-    "prepublishOnly": "npm run build:cjs && npm run build:types",
+    "prepublishOnly": "npm run build:cjs && npm run build:types && node --test tests/exports.test.js",
     "package:source": "mkdir -p dist && git archive --format=zip -o dist/source.zip HEAD -- . ':!.github'",
     "build:cjs": "node scripts/build-cjs.js && tsc -p tsconfig.json --declarationDir dist/cjs",
     "test": "node --test tests/*.test.js tests/**/*.test.js",

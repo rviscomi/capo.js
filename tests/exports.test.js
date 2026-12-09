@@ -5,6 +5,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import { JSDOM } from "jsdom";
@@ -202,5 +203,32 @@ describe("Package Exports", () => {
       pkg.scripts["package:source"].includes("git archive"),
       "package:source should use git archive to avoid bundling gitignored files like .env",
     );
+  });
+
+  it("should keep published npm tarball within size limits when dist is built", (t) => {
+    const cjsEntry = new URL("../dist/cjs/index.js", import.meta.url);
+    const typesEntry = new URL("../dist/types/index.d.ts", import.meta.url);
+    if (!fs.existsSync(cjsEntry) || !fs.existsSync(typesEntry)) {
+      if (process.env.CI) {
+        assert.fail("dist/cjs and dist/types must be built in CI");
+      }
+      t.skip("dist/cjs or dist/types not built");
+      return;
+    }
+
+    const stdout = execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], {
+      encoding: "utf8",
+      shell: process.platform === "win32",
+    });
+    const [{ size, unpackedSize, files }] = JSON.parse(stdout);
+    const maxPacked = 100 * 1024;
+    const maxUnpacked = 600 * 1024;
+    const maxFile = 50 * 1024;
+
+    assert.ok(size <= maxPacked, `Packed size ${size} B exceeds limit of ${maxPacked} B`);
+    assert.ok(unpackedSize <= maxUnpacked, `Unpacked size ${unpackedSize} B exceeds limit of ${maxUnpacked} B`);
+    for (const file of files) {
+      assert.ok(file.size <= maxFile, `File "${file.path}" (${file.size} B) exceeds per-file limit of ${maxFile} B`);
+    }
   });
 });
