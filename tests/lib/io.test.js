@@ -168,4 +168,51 @@ describe("IO", () => {
       assert.strictEqual(head.querySelector("title").textContent, "Snippet Test");
     });
   });
+
+  describe("init static fallback", () => {
+    it("should fall back to document.head instead of wrapping headless pages in static-head", async () => {
+      const { document } = createDocument("<title>Live Head</title>", { useStaticHead: false });
+      const options = new Options();
+      const consoleMock = mockConsole();
+      const io = new IO(document, options, consoleMock);
+
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = async () =>
+        /** @type {Response} */ ({
+          text: async () => "<title>No explicit head tag</title><p>Body text</p>",
+        });
+
+      try {
+        await io.init();
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+
+      assert.strictEqual(io.isStaticHead, false);
+      assert.strictEqual(io.getHead(), document.head);
+      assert.strictEqual(io.getHead()?.querySelector("p"), null);
+    });
+
+    it("should set head to null when fetched document has no <head> and document.head is absent", async () => {
+      const { document } = createDocument("", { useStaticHead: false });
+      document.head.remove();
+      const options = new Options();
+      const io = new IO(document, options, mockConsole());
+
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = async () =>
+        /** @type {Response} */ ({
+          text: async () => '<svg xmlns="http://www.w3.org/2000/svg"><circle r="10"/></svg>',
+        });
+
+      try {
+        await io.init();
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+
+      assert.strictEqual(io.isStaticHead, false);
+      assert.strictEqual(io.getHead(), null);
+    });
+  });
 });

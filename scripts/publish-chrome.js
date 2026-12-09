@@ -81,7 +81,7 @@ async function readJsonResponse(res, errorPrefix) {
     throw new Error(`${errorPrefix} (HTTP ${res.status}): ${details}`);
   }
   if (data === null) {
-    throw new Error(`${errorPrefix} (HTTP ${res.status}): Expected JSON response, got: ${rawText}`);
+    throw new Error(`${errorPrefix} (HTTP ${res.status}): Expected JSON response, got: ${rawText || "(empty body)"}`);
   }
   return data;
 }
@@ -108,7 +108,7 @@ export async function getAccessToken(config) {
   });
 
   const data = await readJsonResponse(res, "Failed to obtain access token");
-  if (typeof data.access_token !== "string" || data.access_token.length === 0) {
+  if (typeof data.access_token !== "string" || data.access_token.trim().length === 0) {
     throw new Error(`Failed to obtain access token: missing access_token in response`);
   }
   return data.access_token;

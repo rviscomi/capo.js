@@ -85,13 +85,17 @@ export class IO {
 
     try {
       let html = await this.getStaticHTML();
-      html = IO.formatStaticHeadHTML(html);
-      const parser = new (this.document?.defaultView?.DOMParser || DOMParser)();
-      const staticDoc = parser.parseFromString(html, "text/html");
-      const staticHead = staticDoc.querySelector("static-head");
+      if (/<head[\s>]/i.test(html)) {
+        html = IO.formatStaticHeadHTML(html);
+        const parser = new (this.document?.defaultView?.DOMParser || DOMParser)();
+        const staticDoc = parser.parseFromString(html, "text/html");
+        const staticHead = staticDoc.querySelector("static-head");
 
-      if (staticHead) {
-        this.initFromStaticHead(staticHead);
+        if (staticHead) {
+          this.initFromStaticHead(staticHead);
+        } else {
+          this.head = this.document?.head || null;
+        }
       } else {
         this.head = this.document?.head || null;
       }

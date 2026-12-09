@@ -329,5 +329,23 @@ describe("publish-chrome", () => {
         message: /Expected JSON response/,
       });
     });
+
+    it("rejects whitespace-only access_token and empty 200 response bodies", async () => {
+      const config = getConfig(VALID_ENV);
+      globalThis.fetch = async () => createJsonResponse({ access_token: "   \t\n" });
+      await assert.rejects(() => getAccessToken(config), {
+        message: /missing access_token/,
+      });
+
+      globalThis.fetch = async () =>
+        /** @type {Response} */ ({
+          ok: true,
+          status: 200,
+          text: async () => "",
+        });
+      await assert.rejects(() => publishItem("token-123", config), {
+        message: /Expected JSON response, got: \(empty body\)/,
+      });
+    });
   });
 });

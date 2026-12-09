@@ -116,9 +116,13 @@ export function buildExtension({ src = DEFAULT_SRC, dist = DEFAULT_DIST, zip = t
   if (zip) {
     console.log("Zipping extensions...");
     // -r: recursive, -q: quiet, -FS: sync (update/delete as needed)
-    execFileSync("zip", ["-r", "-q", "-FS", "../chrome.zip", "."], { cwd: distChrome });
+    execFileSync("zip", ["-r", "-q", "-FS", "../chrome.zip", ".", "-x", ".DS_Store", "-x", "*/.DS_Store"], {
+      cwd: distChrome,
+    });
     console.log("Created dist/chrome.zip");
-    execFileSync("zip", ["-r", "-q", "-FS", "../firefox.zip", "."], { cwd: distFirefox });
+    execFileSync("zip", ["-r", "-q", "-FS", "../firefox.zip", ".", "-x", ".DS_Store", "-x", "*/.DS_Store"], {
+      cwd: distFirefox,
+    });
     console.log("Created dist/firefox.zip");
   }
 }

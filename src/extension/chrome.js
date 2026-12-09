@@ -1,9 +1,38 @@
-init();
+/** @type {chrome.scripting.InjectionTarget | null} */
+let activeTarget = null;
+/** @type {Promise<void>} */
+let clickQueue = Promise.resolve();
 
 /**
- * @returns {Promise<{ target: chrome.scripting.InjectionTarget, url?: string } | null>}
+ * @param {any} task
  */
-async function getCurrentTab() {
+export function enqueueCapoTask(task) {
+  const capoGlobal = /** @type {any} */ (globalThis);
+  capoGlobal.__capoQueue ??= [];
+  capoGlobal.__capoQueue.push(task);
+}
+
+/**
+ * @param {chrome.scripting.InjectionTarget} target
+ * @param {any} task
+ * @returns {Promise<void>}
+ */
+async function executeCapoWithTask(target, task) {
+  await chrome.scripting.executeScript({
+    target,
+    func: /** @type {() => void} */ (/** @type {unknown} */ (enqueueCapoTask)),
+    args: [task],
+  });
+  await chrome.scripting.executeScript({
+    target,
+    files: ["capo.js"],
+  });
+}
+
+/**
+ * @returns {Promise<{ target: chrome.scripting.InjectionTarget } | null>}
+ */
+export async function getCurrentTab() {
   let [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab) {
     [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
@@ -11,13 +40,13 @@ async function getCurrentTab() {
   if (tab?.id == null || tab.id === chrome.tabs.TAB_ID_NONE) {
     return null;
   }
-  return { target: { tabId: tab.id }, url: tab.url };
+  return { target: { tabId: tab.id } };
 }
 
 /**
  * @param {string} message
  */
-function showStatus(message) {
+export function showStatus(message) {
   const statusEl = document.getElementById("status");
   if (statusEl) {
     statusEl.textContent = message;
@@ -28,7 +57,9 @@ function showStatus(message) {
 /**
  * @returns {Promise<void>}
  */
-async function init() {
+export async function init() {
+  activeTarget = null;
+  clickQueue = Promise.resolve();
   document.body.addEventListener("click", handleCapoClick);
 
   const tabInfo = await getCurrentTab();
@@ -36,12 +67,13 @@ async function init() {
     showStatus("No active tab available to inspect.");
     return;
   }
+  activeTarget = tabInfo.target;
 
   const runId = crypto.randomUUID();
   let rendered = false;
   /** @param {any} result */
   const renderIfMatching = (result) => {
-    if (!result || result.runId !== runId) return;
+    if (rendered || !result || result.runId !== runId) return;
     rendered = true;
     print(result);
   };
@@ -56,13 +88,9 @@ async function init() {
   });
 
   await chrome.storage.local.remove(["data", "click"]);
-  await chrome.storage.local.set({ runId });
 
   try {
-    await chrome.scripting.executeScript({
-      target: tabInfo.target,
-      files: ["capo.js"],
-    });
+    await executeCapoWithTask(tabInfo.target, { type: "analyze", runId });
   } catch (err) {
     console.error("Failed to inspect page:", err);
     showStatus("Capo cannot inspect this page.");
@@ -80,7 +108,7 @@ async function init() {
 /**
  * @param {any} result
  */
-function print(result) {
+export function print(result) {
   console.log("Data", result);
   const statusEl = document.getElementById("status");
   const actualEl = document.getElementById("actual");
@@ -127,51 +155,61 @@ function print(result) {
  * @param {any} params.customValidations
  * @returns {HTMLSpanElement}
  */
-function getCapoHeadElement({ weight, color, selector, html, isValid, customValidations }) {
+export function getCapoHeadElement({ weight, color, selector, html, isValid, customValidations }) {
   const span = document.createElement("span");
   span.classList.add("capo-head-element");
   span.classList.toggle("invalid", !isValid);
   span.dataset.weight = String(weight);
   span.style.backgroundColor = color;
-  span.dataset.selector = selector;
-  span.dataset.html = html;
-  span.dataset.customValidations = JSON.stringify(customValidations);
+  span.dataset.selector = selector ?? "";
+  span.dataset.html = html ?? "";
+  span.dataset.customValidations = JSON.stringify(customValidations ?? {});
   span.title = `[${weight + 1}] ${selector}`;
   return span;
 }
 
 /**
  * @param {MouseEvent} event
+ * @returns {Promise<void>}
  */
-async function handleCapoClick(event) {
+export function handleCapoClick(event) {
   const target = event.target instanceof Element ? event.target.closest(".capo-head-element") : null;
-  if (!(target instanceof HTMLElement)) return;
+  if (!(target instanceof HTMLElement)) return Promise.resolve();
   const { weight, selector, html } = target.dataset;
-  if (!selector) return;
-  const customValidations = JSON.parse(target.dataset.customValidations || "{}");
+  if (!selector) return Promise.resolve();
+
+  let customValidations = {};
+  try {
+    customValidations = JSON.parse(target.dataset.customValidations || "{}");
+  } catch {
+    customValidations = {};
+  }
   const isValid = !target.classList.contains("invalid");
 
-  await chrome.storage.local.set({
-    click: JSON.stringify({
-      weight,
-      selector,
-      html,
-      isValid,
-      customValidations,
-    }),
+  const clickPayload = {
+    weight,
+    selector,
+    html: html ?? "",
+    isValid,
+    customValidations,
+  };
+
+  clickQueue = clickQueue.then(async () => {
+    const injectionTarget = activeTarget || (await getCurrentTab())?.target;
+    if (!injectionTarget) return;
+    try {
+      await executeCapoWithTask(injectionTarget, { type: "click", click: clickPayload });
+    } catch (err) {
+      console.error("Failed to execute click handler script:", err);
+    }
   });
-  const tabInfo = await getCurrentTab();
-  if (!tabInfo) {
-    await chrome.storage.local.remove("click");
-    return;
-  }
-  try {
-    await chrome.scripting.executeScript({
-      target: tabInfo.target,
-      files: ["capo.js"],
-    });
-  } catch (err) {
-    await chrome.storage.local.remove("click");
-    console.error("Failed to execute click handler script:", err);
-  }
+  return clickQueue;
+}
+
+if (
+  typeof chrome !== "undefined" &&
+  typeof document !== "undefined" &&
+  !(/** @type {any} */ (globalThis).__CAPO_NO_AUTO_INIT__)
+) {
+  init();
 }
