@@ -311,6 +311,58 @@ describe("HTML spec validation rules", () => {
         const meta = head.querySelector("meta");
         assert.strictEqual(hasValidationWarning(meta, adapter), true, `Should warn after ${snippet}`);
       }
+
+      const afterInertOrNomodule = createDocument(dedent`
+        <link rel="stylesheet" data-href="/theme.css">
+        <link rel="stylesheet" href="">
+        <link rel="preload" href="/missing-as.js">
+        <link rel="stylesheet" imagesrcset="/invalid-stylesheet-srcset.png 1x">
+        <script src="/polyfills.js" nomodule></script>
+        <meta name="referrer" content="strict-origin-when-cross-origin">
+      `);
+      const metaAfterInert = afterInertOrNomodule.head.querySelector("meta");
+      assert.strictEqual(hasValidationWarning(metaAfterInert, adapter), false);
+    });
+
+    it("should warn on duplicate meta[name=referrer], legacy/invalid referrer policies, and obsolete scheme", () => {
+      const { head } = createDocument(dedent`
+        <meta name="referrer" content="origin">
+        <meta name="referrer" content="origin-when-cross-origin">
+      `);
+      const metas = head.querySelectorAll("meta");
+      assert.strictEqual(hasValidationWarning(metas[0], adapter), false);
+      assert.strictEqual(hasValidationWarning(metas[1], adapter), true);
+      const dupRes = getCustomValidations(metas[1], adapter, head);
+      assert.ok((dupRes.warnings || []).some((w) => w.includes('Multiple <meta name="referrer">')));
+      assert.strictEqual(dupRes.payload?.firstMetaReferrer, metas[0]);
+
+      const legacyEl = createElement('<meta name="referrer" content="never">');
+      assert.strictEqual(hasValidationWarning(legacyEl, adapter), true);
+      assert.ok((getCustomValidations(legacyEl, adapter).warnings || []).some((w) => w.includes("no-referrer")));
+
+      const legacyDefaultEl = createElement('<meta name="referrer" content="default">');
+      assert.strictEqual(hasValidationWarning(legacyDefaultEl, adapter), true);
+      assert.ok(
+        (getCustomValidations(legacyDefaultEl, adapter).warnings || []).some((w) =>
+          w.includes("strict-origin-when-cross-origin"),
+        ),
+      );
+
+      const paddedEl = createElement('<meta name="referrer" content=" origin ">');
+      assert.strictEqual(hasValidationWarning(paddedEl, adapter), true);
+      assert.ok(
+        (getCustomValidations(paddedEl, adapter).warnings || []).some((w) => w.includes("Unsupported referrer")),
+      );
+
+      const invalidEl = createElement('<meta name="referrer" content="bogus-policy">');
+      assert.strictEqual(hasValidationWarning(invalidEl, adapter), true);
+      assert.ok(
+        (getCustomValidations(invalidEl, adapter).warnings || []).some((w) => w.includes("Unsupported referrer")),
+      );
+
+      const schemeEl = createElement('<meta name="identifier" content="123" scheme="ISBN">');
+      assert.strictEqual(hasValidationWarning(schemeEl, adapter), true);
+      assert.ok((getCustomValidations(schemeEl, adapter).warnings || []).some((w) => w.includes("scheme")));
     });
   });
 
@@ -349,6 +401,58 @@ describe("HTML spec validation rules", () => {
 
       const stylesheetWithAs = createElement('<link rel="stylesheet" as="style" href="/a.css">');
       assert.strictEqual(hasValidationWarning(stylesheetWithAs, adapter), true);
+
+      const preloadEmptyAs = createElement('<link rel="preload" as="" href="/a.js">');
+      assert.strictEqual(hasValidationWarning(preloadEmptyAs, adapter), true);
+      assert.ok(
+        (getCustomValidations(preloadEmptyAs, adapter).warnings || []).some((w) =>
+          w.includes("not a valid destination"),
+        ),
+      );
+
+      const preloadInvalidAs = createElement('<link rel="preload" as="stylesheet" href="/a.css">');
+      assert.strictEqual(hasValidationWarning(preloadInvalidAs, adapter), true);
+
+      const preloadPaddedAs = createElement('<link rel="preload" as=" script " href="/a.js">');
+      assert.strictEqual(hasValidationWarning(preloadPaddedAs, adapter), true);
+
+      const preloadFetchAs = createElement('<link rel="preload" as="fetch" href="/api/data" crossorigin>');
+      assert.strictEqual(hasValidationWarning(preloadFetchAs, adapter), false);
+
+      const combinedPreloadModuleBadAs = createElement(
+        '<link rel="preload modulepreload" as="image" href="/hero.png">',
+      );
+      assert.strictEqual(hasValidationWarning(combinedPreloadModuleBadAs, adapter), true);
+      assert.ok(
+        (getCustomValidations(combinedPreloadModuleBadAs, adapter).warnings || []).some((w) =>
+          w.includes("not a valid module preload destination"),
+        ),
+      );
+
+      const modulepreloadBadAs = createElement('<link rel="modulepreload" as="image" href="/hero.png">');
+      assert.strictEqual(hasValidationWarning(modulepreloadBadAs, adapter), true);
+      assert.ok(
+        (getCustomValidations(modulepreloadBadAs, adapter).warnings || []).some((w) =>
+          w.includes("not a valid module preload destination"),
+        ),
+      );
+
+      const modulepreloadEmptyAs = createElement('<link rel="modulepreload" as="" href="/a.js">');
+      assert.strictEqual(hasValidationWarning(modulepreloadEmptyAs, adapter), true);
+      assert.ok(
+        (getCustomValidations(modulepreloadEmptyAs, adapter).warnings || []).some((w) =>
+          w.includes("not a valid module preload destination"),
+        ),
+      );
+
+      for (const validModuleAs of ["worker", "style", "json", "text"]) {
+        const el = createElement(`<link rel="modulepreload" as="${validModuleAs}" href="/m">`);
+        assert.strictEqual(
+          hasValidationWarning(el, adapter),
+          false,
+          `Expected modulepreload as="${validModuleAs}" to be valid`,
+        );
+      }
     });
 
     it("should enforce imagesrcset and imagesizes rules", () => {
@@ -393,12 +497,50 @@ describe("HTML spec validation rules", () => {
       assert.strictEqual(hasValidationWarning(blockingPreload, adapter), true);
     });
 
-    it("should warn on obsolete charset and rev attributes", () => {
-      const withCharset = createElement('<link rel="stylesheet" href="/a.css" charset="utf-8">');
-      assert.strictEqual(hasValidationWarning(withCharset, adapter), true);
+    it("should warn on obsolete charset, rev, target, urn, and methods attributes and ineffective resource hints", () => {
+      for (const attr of ["charset", "rev", "target", "urn", "methods"]) {
+        const el = createElement(`<link rel="stylesheet" href="/a.css" ${attr}="x">`);
+        assert.strictEqual(hasValidationWarning(el, adapter), true, `Should warn on obsolete link[${attr}]`);
+      }
 
-      const withRev = createElement('<link rel="made" href="mailto:a@b.com" rev="made">');
-      assert.strictEqual(hasValidationWarning(withRev, adapter), true);
+      // Same-origin preconnects (relative "/" and matching pageOrigin)
+      const relativePreconnect = createElement('<link rel="preconnect" href="/" crossorigin="anonymous">');
+      assert.strictEqual(hasValidationWarning(relativePreconnect, adapter), true);
+      assert.ok(
+        (getCustomValidations(relativePreconnect, adapter).warnings || []).some((w) => w.includes("own origin")),
+      );
+
+      const explicitSameOrigin = createElement('<link rel="preconnect" href="https://www.bbc.com">');
+      assert.strictEqual(hasValidationWarning(explicitSameOrigin, adapter, "https://www.bbc.com"), true);
+      assert.strictEqual(hasValidationWarning(explicitSameOrigin, adapter, "https://example.com"), false);
+
+      const crossOriginWithBase = createDocument(
+        '<base href="https://cdn.example.com/"><link rel="preconnect" href="/">',
+      );
+      const preconnectWithBase = crossOriginWithBase.head.querySelector("link");
+      assert.strictEqual(hasValidationWarning(preconnectWithBase, adapter, "https://example.com"), false);
+
+      // crossorigin on standalone dns-prefetch vs combined preconnect dns-prefetch
+      const dnsPrefetchCrossorigin = createElement(
+        '<link rel="dns-prefetch" href="https://r.bing.com" crossorigin="">',
+      );
+      assert.strictEqual(hasValidationWarning(dnsPrefetchCrossorigin, adapter), true);
+
+      const combinedPreconnectDns = createElement(
+        '<link rel="preconnect dns-prefetch" href="https://cdn.example.com" crossorigin>',
+      );
+      assert.strictEqual(hasValidationWarning(combinedPreconnectDns, adapter), false);
+
+      const combinedPrefetchDns = createElement(
+        '<link rel="dns-prefetch prefetch" href="https://cdn.example.com/a.js" crossorigin>',
+      );
+      assert.strictEqual(hasValidationWarning(combinedPrefetchDns, adapter), false);
+
+      const whitespaceHrefLink = createElement('<link rel="stylesheet" href="   ">');
+      assert.strictEqual(hasValidationWarning(whitespaceHrefLink, adapter), true);
+      assert.ok(
+        (getCustomValidations(whitespaceHrefLink, adapter).warnings || []).some((w) => w.includes("whitespace-only")),
+      );
     });
   });
 
@@ -465,6 +607,16 @@ describe("HTML spec validation rules", () => {
           assert.strictEqual(hasValidationWarning(el, adapter), true, `${type} should disallow ${attr}`);
           assert.strictEqual(getCustomValidations(el, adapter).ruleId, "valid-script");
         }
+      }
+    });
+
+    it("should warn on obsolete charset, language, event, and for attributes on <script>", () => {
+      for (const attr of ["charset", "language", "event", "for"]) {
+        const el = createElement(`<script src="/otSDKStub.js" ${attr}="UTF-8"></script>`);
+        assert.strictEqual(hasValidationWarning(el, adapter), true, `Should warn on obsolete script[${attr}]`);
+        const res = getCustomValidations(el, adapter);
+        assert.strictEqual(res.ruleId, "valid-script");
+        assert.ok((res.warnings || []).some((w) => w.includes(`The ${attr} attribute on <script> is obsolete`)));
       }
     });
   });

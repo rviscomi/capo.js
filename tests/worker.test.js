@@ -553,7 +553,7 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
     }
   });
 
-  await t.test("rejects oversized responses with 413", async () => {
+  await t.test("rejects oversized responses with 413 when </head> is not found within limit", async () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = async () => {
       return new Response("<html></html>", {
@@ -571,6 +571,144 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
       });
       const response = await worker.fetch(request, {});
       assert.equal(response.status, 413);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  await t.test("truncates oversized HTML responses cleanly after </head> and cancels remaining stream", async () => {
+    const originalFetch = globalThis.fetch;
+    const headChunk = new TextEncoder().encode(
+      '<!DOCTYPE html><html><head><meta charset="utf-8"><script>const s = "</head>";</script><title>Huge Spec</title></head><body><main>',
+    );
+    const bodyChunk = new Uint8Array(1024 * 1024).fill(65); // 1 MB 'A'
+    let chunksPulled = 0;
+    let cancelled = false;
+
+    // 1. With Content-Length > 2 MB: cancels immediately after first chunk containing </head>
+    globalThis.fetch = async () => {
+      chunksPulled = 0;
+      cancelled = false;
+      const stream = new ReadableStream({
+        pull(controller) {
+          chunksPulled++;
+          if (chunksPulled === 1) {
+            controller.enqueue(headChunk);
+          } else if (chunksPulled <= 5) {
+            controller.enqueue(bodyChunk);
+          } else {
+            controller.close();
+          }
+        },
+        cancel() {
+          cancelled = true;
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Content-Length": String(16 * 1024 * 1024),
+        },
+      });
+    };
+
+    try {
+      const request = new Request("http://localhost/?url=https%3A%2F%2Fhtml.spec.whatwg.org%2F", {
+        headers: { Origin: "http://localhost:3000" },
+      });
+      const response = await worker.fetch(request, {});
+      assert.equal(response.status, 200);
+      const text = await response.text();
+      assert.equal(
+        text,
+        '<!DOCTYPE html><html><head><meta charset="utf-8"><script>const s = "</head>";</script><title>Huge Spec</title></head><body></body></html>',
+      );
+      assert.equal(cancelled, true);
+      assert.ok(chunksPulled < 5, "Should cancel stream before pulling remaining body chunks");
+
+      // 2. Chunked stream without Content-Length exceeding 2 MB after </head>
+      globalThis.fetch = async () => {
+        let step = 0;
+        const stream = new ReadableStream({
+          pull(controller) {
+            step++;
+            if (step === 1) {
+              controller.enqueue(headChunk);
+            } else if (step <= 4) {
+              controller.enqueue(bodyChunk);
+            } else {
+              controller.close();
+            }
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { "Content-Type": "text/html" },
+        });
+      };
+
+      const chunkedRes = await worker.fetch(request, {});
+      assert.equal(chunkedRes.status, 200);
+      const chunkedText = await chunkedRes.text();
+      assert.ok(chunkedText.includes("<title>Huge Spec</title></head><body></body></html>"));
+
+      // 3. 1-byte-per-chunk incremental streaming across comments (`-->`, `--!>`), unquoted apostrophes, <template>, and <script>
+      const trickyPrefix =
+        "<!DOCTYPE html><html><!-- </head> --!><head><meta name=desc content=it's><template></head></template><script>const h = '</head>';</script></head>";
+      const trickyBytes = new TextEncoder().encode(`${trickyPrefix}<body><p>That's body</p>`);
+      globalThis.fetch = async () => {
+        let idx = 0;
+        const stream = new ReadableStream({
+          pull(controller) {
+            if (idx < trickyBytes.length) {
+              controller.enqueue(trickyBytes.subarray(idx, idx + 1));
+              idx++;
+            } else {
+              controller.enqueue(bodyChunk);
+            }
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            "Content-Length": String(16 * 1024 * 1024),
+          },
+        });
+      };
+
+      const byteStreamRes = await worker.fetch(request, {});
+      assert.equal(byteStreamRes.status, 200);
+      assert.equal(await byteStreamRes.text(), `${trickyPrefix}<body></body></html>`);
+
+      // 4. Linear-time performance guard: 2 MB unclosed attribute stream in 4 KB chunks must not rescan quadratically
+      const bigAttrBytes = new TextEncoder().encode(`<head><meta ${"a ".repeat(1024 * 1024 - 16)}></head>`);
+      globalThis.fetch = async () => {
+        let off = 0;
+        const stream = new ReadableStream({
+          pull(controller) {
+            if (off < bigAttrBytes.length) {
+              controller.enqueue(bigAttrBytes.subarray(off, off + 4096));
+              off += 4096;
+            } else {
+              controller.close();
+            }
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: {
+            "Content-Type": "text/html",
+            "Content-Length": String(8 * 1024 * 1024),
+          },
+        });
+      };
+      const t0 = performance.now();
+      const bigAttrRes = await worker.fetch(request, {});
+      const elapsedMs = performance.now() - t0;
+      assert.equal(bigAttrRes.status, 200);
+      assert.ok(elapsedMs < 500, `Expected linear-time scan (<500ms), took ${elapsedMs.toFixed(1)}ms`);
     } finally {
       globalThis.fetch = originalFetch;
     }

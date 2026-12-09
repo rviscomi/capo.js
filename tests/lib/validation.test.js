@@ -881,5 +881,62 @@ describe("validation.js", () => {
         ),
       );
     });
+
+    it("should ignore disabled stylesheets and nomodule scripts in no-unnecessary-preload, flag 2nd+ duplicate preloads, and allow art-directed media preloads", () => {
+      const { head } = createDocument(`
+        <link rel="preload" as="style" href="/dark-theme.css">
+        <link rel="stylesheet" href="/dark-theme.css" disabled>
+        <link rel="preload" as="script" href="/legacy.js">
+        <script src="/legacy.js" nomodule></script>
+        <link rel="preload" as="font" type="font/woff2" href="/font.woff2" crossorigin>
+        <link rel="preload" as="font" type="font/woff2" href="/font.woff2" crossorigin>
+        <link rel="preload" as="image" media="(width < 480px)" href="/hero.png" imagesrcset="/hero-sm.png 480w" imagesizes="100vw">
+        <link rel="preload" as="image" media="(width >= 480px)" href="/hero.png" imagesrcset="/hero-lg.png 1200w" imagesizes="100vw">
+        <link rel="preload" as="image" imagesrcset="/glow.webp 1x, /glow@2x.webp 2x">
+        <link rel="preload" as="image" imagesrcset="/glow.webp 1x, /glow@2x.webp 2x">
+      `);
+      const preloads = head.querySelectorAll(PRELOAD_SELECTOR);
+      assert.strictEqual(preloads.length, 8);
+      // Disabled stylesheet & nomodule script do not make preloads redundant
+      assert.strictEqual(hasValidationWarning(preloads[0], adapter), false);
+      assert.strictEqual(hasValidationWarning(preloads[1], adapter), false);
+      // Duplicate font preload: first is valid, second is flagged
+      assert.strictEqual(hasValidationWarning(preloads[2], adapter), false);
+      assert.strictEqual(hasValidationWarning(preloads[3], adapter), true);
+      // Responsive image preloads with distinct media/imagesrcset sharing fallback href are both valid
+      assert.strictEqual(hasValidationWarning(preloads[4], adapter), false);
+      assert.strictEqual(hasValidationWarning(preloads[5], adapter), false);
+      // Duplicate imagesrcset-only preloads: first is valid, second is flagged
+      assert.strictEqual(hasValidationWarning(preloads[6], adapter), false);
+      assert.strictEqual(hasValidationWarning(preloads[7], adapter), true);
+
+      // Preloads differing in crossorigin CORS mode or type are not duplicates
+      const { head: corsTypeHead } = createDocument(`
+        <link rel="preload" as="font" href="/f.woff2">
+        <link rel="preload" as="font" href="/f.woff2" crossorigin>
+        <link rel="preload" as="image" href="/hero" type="image/avif">
+        <link rel="preload" as="image" href="/hero" type="image/webp">
+      `);
+      const corsTypePreloads = corsTypeHead.querySelectorAll(PRELOAD_SELECTOR);
+      assert.strictEqual(hasValidationWarning(corsTypePreloads[0], adapter), true); // missing crossorigin on font
+      assert.strictEqual(hasValidationWarning(corsTypePreloads[1], adapter), false); // valid crossorigin font
+      assert.strictEqual(hasValidationWarning(corsTypePreloads[2], adapter), false);
+      assert.strictEqual(hasValidationWarning(corsTypePreloads[3], adapter), false);
+
+      // Whitespace-only href preloads should not trigger no-unnecessary-preload warnings
+      const { head: blankHead } = createDocument(`
+        <link rel="preload" as="script" href="   ">
+        <link rel="preload" as="script" href="   ">
+        <link rel="stylesheet" href="   ">
+      `);
+      const blankPreloads = blankHead.querySelectorAll(PRELOAD_SELECTOR);
+      for (const blankPreload of blankPreloads) {
+        const res = getCustomValidations(blankPreload, adapter, blankHead);
+        assert.strictEqual(
+          (res.warnings || []).some((w) => w.includes("already discoverable")),
+          false,
+        );
+      }
+    });
   });
 });

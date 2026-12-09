@@ -7,6 +7,7 @@
  */
 
 import { AdapterInterface } from "./adapter.js";
+import { scanHTMLTokens } from "../lib/html-tokens.js";
 
 /**
  * Browser DOM adapter
@@ -22,6 +23,167 @@ import { AdapterInterface } from "./adapter.js";
  * const head = document.querySelector('head');
  * const result = analyzeHead(head, adapter);
  */
+const VOID_ELEMENTS = new Set([
+  "area",
+  "base",
+  "br",
+  "col",
+  "embed",
+  "hr",
+  "img",
+  "input",
+  "keygen",
+  "link",
+  "meta",
+  "param",
+  "source",
+  "track",
+  "wbr",
+]);
+
+const HEAD_RAW_SCAN_TAGS = new Set(["script", "style", "title", "textarea", "xmp", "noscript"]);
+const TEXT_ENCODER = new TextEncoder();
+
+/**
+ * Locate the exact UTF-8 byte offset of the end of the `targetOccurrence`-th direct
+ * `<targetTag>` child of `<head>` inside the original raw HTML string.
+ * Returns `null` if raw HTML structure is ambiguous (e.g. unclosed tags), allowing
+ * DOM serialization fallback.
+ *
+ * @param {string} rawHTML
+ * @param {string} targetTag
+ * @param {number} targetOccurrence
+ * @returns {number | null}
+ */
+function findRawHeadChildByteOffset(rawHTML, targetTag, targetOccurrence) {
+  let hasExplicitHead = false;
+  scanHTMLTokens(rawHTML, HEAD_RAW_SCAN_TAGS, (token) => {
+    if (token.type === "open" && token.tagLower === "head") {
+      hasExplicitHead = true;
+      return false;
+    }
+  });
+
+  let inHead = !hasExplicitHead;
+  let enteredHead = !hasExplicitHead;
+  let containerDepth = 0;
+  let templateDepth = 0;
+  let seen = 0;
+  /** @type {number | null} */
+  let foundByteOffset = null;
+
+  scanHTMLTokens(rawHTML, HEAD_RAW_SCAN_TAGS, (token) => {
+    if (token.type === "raw") {
+      if (inHead && templateDepth === 0 && containerDepth === 0 && token.tagLower === targetTag) {
+        if (seen === targetOccurrence) {
+          foundByteOffset = TEXT_ENCODER.encode(rawHTML.slice(0, token.end)).byteLength;
+          return false;
+        }
+        seen++;
+      }
+      return;
+    }
+
+    if (token.type === "close") {
+      if (token.tagLower === "template") {
+        if (inHead && templateDepth > 0) {
+          templateDepth--;
+          if (templateDepth === 0 && containerDepth === 0 && targetTag === "template") {
+            if (seen === targetOccurrence) {
+              foundByteOffset = TEXT_ENCODER.encode(rawHTML.slice(0, token.end)).byteLength;
+              return false;
+            }
+            seen++;
+          }
+        }
+        return;
+      }
+      if (templateDepth > 0) {
+        return;
+      }
+      if (hasExplicitHead && enteredHead && token.tagLower === "head") {
+        return false;
+      }
+      if (!hasExplicitHead && token.tagLower === "html") {
+        return;
+      }
+      if (inHead && !VOID_ELEMENTS.has(token.tagLower) && containerDepth > 0) {
+        containerDepth--;
+      }
+      return;
+    }
+
+    if (hasExplicitHead && !enteredHead && token.tagLower === "head") {
+      enteredHead = true;
+      inHead = true;
+      return;
+    }
+
+    if (!inHead) {
+      return;
+    }
+
+    if (token.tagLower === "template") {
+      templateDepth++;
+      return;
+    }
+
+    if (templateDepth > 0) {
+      return;
+    }
+
+    if (!hasExplicitHead && containerDepth === 0) {
+      if (token.tagLower === "html") {
+        return;
+      }
+      if (token.tagLower === "body") {
+        return false;
+      }
+    }
+
+    if (containerDepth === 0 && token.tagLower === targetTag && VOID_ELEMENTS.has(token.tagLower)) {
+      if (seen === targetOccurrence) {
+        foundByteOffset = TEXT_ENCODER.encode(rawHTML.slice(0, token.end)).byteLength;
+        return false;
+      }
+      seen++;
+    }
+
+    if (
+      !VOID_ELEMENTS.has(token.tagLower) &&
+      !(token.selfClosing && (token.tagLower === "svg" || token.tagLower === "math"))
+    ) {
+      containerDepth++;
+    }
+  });
+
+  return foundByteOffset;
+}
+
+/**
+ * Serialize document-level nodes (DOCTYPE and comments) that precede `<html>`.
+ * @param {Document} doc
+ * @returns {string}
+ */
+function serializePreDocumentPrefix(doc) {
+  if (!doc.childNodes) {
+    const doctype = doc.doctype;
+    return doctype ? `<!DOCTYPE ${doctype.name}>` : "";
+  }
+  let prefix = "";
+  for (const child of Array.from(doc.childNodes)) {
+    if (child === doc.documentElement) {
+      break;
+    }
+    if (child.nodeType === 10) {
+      prefix += `<!DOCTYPE ${/** @type {DocumentType} */ (child).name}>`;
+    } else if (child.nodeType === 8) {
+      prefix += `<!--${/** @type {Comment} */ (child).data}-->`;
+    }
+  }
+  return prefix;
+}
+
 export class BrowserAdapter extends AdapterInterface {
   /** @type {WeakMap<object, { content: string, children: any[] }>} */
   #noscriptCache = new WeakMap();
@@ -209,12 +371,99 @@ export class BrowserAdapter extends AdapterInterface {
     ) {
       return null;
     }
-    const outerHTML = node.ownerDocument.documentElement.outerHTML;
+
+    const doc = node.ownerDocument;
+    const staticHead = typeof doc.querySelector === "function" ? doc.querySelector("static-head") : null;
+    const rawHTML = /** @type {any} */ (doc).__capoRawHTML;
+    if (typeof rawHTML === "string" && staticHead && node.parentElement === staticHead && node.tagName) {
+      const targetTag = this.getTagName(node);
+      let directOccurrence = 0;
+      for (const child of Array.from(staticHead.children)) {
+        if (child === node) {
+          break;
+        }
+        if (this.getTagName(child) === targetTag) {
+          directOccurrence++;
+        }
+      }
+      const rawOffset = findRawHeadChildByteOffset(rawHTML, targetTag, directOccurrence);
+      if (rawOffset !== null) {
+        return rawOffset;
+      }
+    }
+
     const targetHTML = node.outerHTML;
-    if (outerHTML && targetHTML) {
+    if (!targetHTML) {
+      return null;
+    }
+
+    const preDocPrefix = serializePreDocumentPrefix(doc);
+    const headContainer = staticHead || doc.head;
+
+    // Fast O(|head|) path: avoid serializing potentially multi-megabyte <body> trees
+    if (
+      headContainer &&
+      node !== headContainer &&
+      typeof headContainer.contains === "function" &&
+      headContainer.contains(node) &&
+      typeof doc.documentElement.cloneNode === "function"
+    ) {
+      const headOuter = headContainer.outerHTML;
+      if (headOuter) {
+        let occurrence = 0;
+        if (node.tagName && typeof headContainer.querySelectorAll === "function") {
+          for (const el of headContainer.querySelectorAll(node.tagName)) {
+            if (el === node) {
+              break;
+            }
+            if (el.outerHTML === targetHTML) {
+              occurrence++;
+            }
+          }
+        }
+
+        let searchFrom = 0;
+        let idx = -1;
+        for (let i = 0; i <= occurrence; i++) {
+          idx = headOuter.indexOf(targetHTML, searchFrom);
+          if (idx === -1) {
+            break;
+          }
+          searchFrom = idx + targetHTML.length;
+        }
+
+        if (idx !== -1) {
+          const htmlOpen = doc.documentElement.cloneNode(false).outerHTML.replace(/<\/html\s*>$/i, "");
+          let betweenHtmlAndHead = "";
+          if (doc.documentElement.childNodes) {
+            for (const child of Array.from(doc.documentElement.childNodes)) {
+              if (child === doc.head || child === headContainer) {
+                break;
+              }
+              if (child.nodeType === 8) {
+                betweenHtmlAndHead += `<!--${/** @type {Comment} */ (child).data}-->`;
+              } else if (child.nodeType === 3) {
+                betweenHtmlAndHead += child.nodeValue || "";
+              }
+            }
+          }
+          if (staticHead && doc.head) {
+            betweenHtmlAndHead += doc.head.innerHTML;
+          }
+          let headSlice = headOuter.slice(0, idx + targetHTML.length);
+          if (staticHead) {
+            headSlice = headSlice.replace(/(<\/?)static-head(?=[\s>/])/gi, "$1head");
+          }
+          return TEXT_ENCODER.encode(preDocPrefix + htmlOpen + betweenHtmlAndHead + headSlice).byteLength;
+        }
+      }
+    }
+
+    const outerHTML = doc.documentElement.outerHTML;
+    if (outerHTML) {
       let occurrence = 0;
-      if (node.tagName && typeof node.ownerDocument.querySelectorAll === "function") {
-        for (const el of node.ownerDocument.querySelectorAll(node.tagName)) {
+      if (node.tagName && typeof doc.querySelectorAll === "function") {
+        for (const el of doc.querySelectorAll(node.tagName)) {
           if (el === node) {
             break;
           }
@@ -234,15 +483,13 @@ export class BrowserAdapter extends AdapterInterface {
         searchFrom = idx + targetHTML.length;
       }
 
-      const doctype = node.ownerDocument.doctype;
-      const doctypePrefix = doctype ? `<!DOCTYPE ${doctype.name}>` : "";
-      let prefix = doctypePrefix + outerHTML.slice(0, idx + targetHTML.length);
-      if (typeof node.ownerDocument.querySelector === "function" && node.ownerDocument.querySelector("static-head")) {
+      let prefix = preDocPrefix + outerHTML.slice(0, idx + targetHTML.length);
+      if (staticHead) {
         prefix = prefix
           .replace(/<head>([\s\S]*?)<\/head><body(?:\s+(?:"[^"]*"|'[^']*'|[^>"'])*)?>(?=<static-head[\s>/])/i, "$1")
           .replace(/(<\/?)static-head(?=[\s>/])/gi, "$1head");
       }
-      return new TextEncoder().encode(prefix).byteLength;
+      return TEXT_ENCODER.encode(prefix).byteLength;
     }
     return null;
   }

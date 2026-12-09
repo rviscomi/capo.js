@@ -109,8 +109,455 @@ function validateTargetUrl(rawUrl) {
   return parsed;
 }
 
+const WORKER_RAWTEXT_TAGS = new Set(["script", "style", "title", "textarea", "xmp"]);
+const MAX_TRACKED_TAG_NAME_LEN = 12;
+
 /**
- * Read a Response body up to a strict byte limit.
+ * @param {string} ch
+ * @returns {boolean}
+ */
+function isWorkerTagWhitespace(ch) {
+  return ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f";
+}
+
+/**
+ * @param {number} code
+ * @returns {boolean}
+ */
+function isWorkerAsciiAlpha(code) {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+}
+
+/**
+ * Locate the end of an HTML comment (`-->` or `--!>` per WHATWG §13.2.5.52) starting at `from`.
+ * Returns the index immediately after `>`, or `-1` if not yet closed.
+ *
+ * @param {string} html
+ * @param {number} from
+ * @returns {number}
+ */
+function findWorkerCommentEnd(html, from) {
+  const len = html.length;
+  let searchFrom = from;
+  while (searchFrom < len) {
+    const idx = html.indexOf("--", searchFrom);
+    if (idx === -1) return -1;
+    if (idx + 2 < len && html[idx + 2] === ">") {
+      return idx + 3;
+    }
+    if (idx + 3 < len && html[idx + 2] === "!" && html[idx + 3] === ">") {
+      return idx + 4;
+    }
+    searchFrom = idx + 1;
+  }
+  return -1;
+}
+
+/**
+ * @typedef {Object} HeadScannerState
+ * @property {string[]} completed
+ * @property {string} buf
+ * @property {"data" | "comment" | "decl" | "tagName" | "tagAttr" | "raw"} mode
+ * @property {number} templateDepth
+ * @property {string} rawTag
+ * @property {boolean} closingRaw
+ * @property {boolean} tagIsClose
+ * @property {string} tagName
+ * @property {number} tagAttrState
+ * @property {string} quoteChar
+ */
+
+/**
+ * @returns {HeadScannerState}
+ */
+function createHeadScannerState() {
+  return {
+    completed: [],
+    buf: "",
+    mode: "data",
+    templateDepth: 0,
+    rawTag: "",
+    closingRaw: false,
+    tagIsClose: false,
+    tagName: "",
+    tagAttrState: 0,
+    quoteChar: "",
+  };
+}
+
+/**
+ * Flush `count` already-scanned characters from `state.buf` into `state.completed`
+ * so `state.buf` stays bounded and avoids quadratic V8 ConsString flattening or
+ * repeated tag rescanning across chunks.
+ *
+ * @param {HeadScannerState} state
+ * @param {number} count
+ */
+function flushHeadScannerPrefix(state, count) {
+  if (count > 0) {
+    state.completed.push(state.buf.slice(0, count));
+    state.buf = state.buf.slice(count);
+  }
+}
+
+/**
+ * Advance through an open tag's attribute list (or closing tag tail) using persisted
+ * WHATWG attribute state (`state.tagAttrState`, `state.quoteChar`) so a multi-megabyte
+ * unclosed tag is never rescanned from its start.
+ *
+ * @param {HeadScannerState} state
+ * @param {number} startPos
+ * @returns {number} - Index in `state.buf` immediately after `>`, or `-1` if still open
+ */
+function consumeWorkerTagAttrs(state, startPos) {
+  const html = state.buf;
+  const len = html.length;
+  let i = startPos;
+
+  while (i < len) {
+    if (state.quoteChar) {
+      const closeQuote = html.indexOf(state.quoteChar, i);
+      if (closeQuote === -1) {
+        flushHeadScannerPrefix(state, len);
+        return -1;
+      }
+      state.quoteChar = "";
+      state.tagAttrState = 0;
+      i = closeQuote + 1;
+      continue;
+    }
+
+    const ch = html[i];
+    const attrState = state.tagAttrState;
+    if (attrState === 0) {
+      if (ch === ">") return i + 1;
+      if (!isWorkerTagWhitespace(ch) && ch !== "/") state.tagAttrState = 1;
+    } else if (attrState === 1) {
+      if (ch === ">") return i + 1;
+      if (ch === "=") state.tagAttrState = 3;
+      else if (isWorkerTagWhitespace(ch) || ch === "/") state.tagAttrState = 2;
+    } else if (attrState === 2) {
+      if (ch === ">") return i + 1;
+      if (ch === "=") state.tagAttrState = 3;
+      else if (!isWorkerTagWhitespace(ch) && ch !== "/") state.tagAttrState = 1;
+    } else if (attrState === 3) {
+      if (ch === ">") return i + 1;
+      if (ch === '"' || ch === "'") {
+        state.quoteChar = ch;
+      } else if (!isWorkerTagWhitespace(ch)) {
+        state.tagAttrState = 4;
+      }
+    } else {
+      if (ch === ">") return i + 1;
+      if (isWorkerTagWhitespace(ch)) state.tagAttrState = 0;
+    }
+    i++;
+  }
+
+  flushHeadScannerPrefix(state, len);
+  return -1;
+}
+
+/**
+ * Advance through an open rawtext/RCDATA block (`<script>`, `<style>`, `<title>`, etc.)
+ * starting at index `startPos` in `state.buf` until its matching closing tag is complete.
+ *
+ * @param {HeadScannerState} state
+ * @param {number} startPos
+ * @param {boolean} isFinal
+ * @returns {number} - Index in `state.buf` right after the closing tag, or `-1` if still open
+ */
+function consumeWorkerRawText(state, startPos, isFinal) {
+  const html = state.buf;
+  const len = html.length;
+  const tagLower = state.rawTag;
+  const nameLen = tagLower.length;
+  let searchFrom = startPos;
+
+  while (searchFrom < len) {
+    const closeStart = html.indexOf("</", searchFrom);
+    if (closeStart === -1) {
+      flushHeadScannerPrefix(state, isFinal ? len : Math.max(searchFrom, len - 1));
+      return -1;
+    }
+    const nameStart = closeStart + 2;
+    const afterName = nameStart + nameLen;
+    if (afterName >= len) {
+      flushHeadScannerPrefix(state, isFinal ? len : closeStart);
+      return -1;
+    }
+    if (html.slice(nameStart, afterName).toLowerCase() === tagLower) {
+      const boundary = html[afterName];
+      if (boundary === ">") {
+        state.rawTag = "";
+        state.mode = "data";
+        return afterName + 1;
+      }
+      if (boundary === "/" || isWorkerTagWhitespace(boundary)) {
+        state.mode = "tagAttr";
+        state.closingRaw = true;
+        state.tagAttrState = 0;
+        state.quoteChar = "";
+        const closeEnd = consumeWorkerTagAttrs(state, afterName);
+        if (closeEnd === -1) {
+          return -1;
+        }
+        state.closingRaw = false;
+        state.rawTag = "";
+        state.mode = "data";
+        return closeEnd;
+      }
+    }
+    searchFrom = nameStart;
+  }
+
+  flushHeadScannerPrefix(state, len);
+  return -1;
+}
+
+/**
+ * Complete a fully-scanned non-raw-closing tag at index `openEnd` in `state.buf`.
+ * Returns the truncated HTML document if `</head>` closed at top level, `null` to
+ * stop (waiting for more input inside a rawtext block), or a non-negative next `pos`.
+ *
+ * @param {HeadScannerState} state
+ * @param {number} openEnd
+ * @param {boolean} isFinal
+ * @returns {{ truncated?: string, nextPos: number }}
+ */
+function finishWorkerTag(state, openEnd, isFinal) {
+  const tagLower = state.tagName;
+  const isClose = state.tagIsClose;
+  state.tagName = "";
+  state.mode = "data";
+
+  if (!isClose && WORKER_RAWTEXT_TAGS.has(tagLower)) {
+    state.mode = "raw";
+    state.rawTag = tagLower;
+    const rawEnd = consumeWorkerRawText(state, openEnd, isFinal);
+    return { nextPos: rawEnd };
+  }
+
+  if (tagLower === "template") {
+    if (isClose) {
+      if (state.templateDepth > 0) state.templateDepth--;
+    } else {
+      state.templateDepth++;
+    }
+    return { nextPos: openEnd };
+  }
+
+  if (isClose && tagLower === "head" && state.templateDepth === 0) {
+    state.completed.push(state.buf.slice(0, openEnd), "<body></body></html>");
+    state.buf = "";
+    return { truncated: state.completed.join(""), nextPos: -1 };
+  }
+
+  return { nextPos: openEnd };
+}
+
+/**
+ * Append `chunk` and incrementally scan for a complete closing `</head>` tag (outside comments,
+ * rawtext/RCDATA elements, `<template>`, and quoted attribute values) in strict O(N) time
+ * across arbitrary chunk boundaries.
+ *
+ * @param {HeadScannerState} state
+ * @param {string} chunk
+ * @param {boolean} isFinal
+ * @returns {string | null}
+ */
+function advanceHeadCloseScanner(state, chunk, isFinal) {
+  if (chunk) {
+    state.buf += chunk;
+  }
+
+  let pos = 0;
+
+  if (state.mode === "comment") {
+    const commentEnd = findWorkerCommentEnd(state.buf, 0);
+    if (commentEnd === -1) {
+      flushHeadScannerPrefix(state, isFinal ? state.buf.length : Math.max(0, state.buf.length - 3));
+      return null;
+    }
+    state.mode = "data";
+    pos = commentEnd;
+  } else if (state.mode === "decl") {
+    const gt = state.buf.indexOf(">");
+    if (gt === -1) {
+      flushHeadScannerPrefix(state, state.buf.length);
+      return null;
+    }
+    state.mode = "data";
+    pos = gt + 1;
+  } else if (state.mode === "tagName") {
+    const html = state.buf;
+    const len = html.length;
+    let i = 0;
+    while (i < len) {
+      const c = html[i];
+      if (c === ">" || c === "/" || isWorkerTagWhitespace(c)) break;
+      if (state.tagName.length <= MAX_TRACKED_TAG_NAME_LEN) {
+        state.tagName += c.toLowerCase();
+      }
+      i++;
+    }
+    if (i >= len) {
+      flushHeadScannerPrefix(state, len);
+      return null;
+    }
+    state.mode = "tagAttr";
+    state.closingRaw = false;
+    state.tagAttrState = 0;
+    state.quoteChar = "";
+    const openEnd = consumeWorkerTagAttrs(state, i);
+    if (openEnd === -1) return null;
+    const result = finishWorkerTag(state, openEnd, isFinal);
+    if (result.truncated !== undefined) return result.truncated;
+    if (result.nextPos === -1) return null;
+    pos = result.nextPos;
+  } else if (state.mode === "tagAttr") {
+    const openEnd = consumeWorkerTagAttrs(state, 0);
+    if (openEnd === -1) return null;
+    if (state.closingRaw) {
+      state.closingRaw = false;
+      state.rawTag = "";
+      state.mode = "data";
+      pos = openEnd;
+    } else {
+      const result = finishWorkerTag(state, openEnd, isFinal);
+      if (result.truncated !== undefined) return result.truncated;
+      if (result.nextPos === -1) return null;
+      pos = result.nextPos;
+    }
+  } else if (state.mode === "raw") {
+    pos = consumeWorkerRawText(state, 0, isFinal);
+    if (pos === -1) return null;
+  }
+
+  const html = state.buf;
+  const len = html.length;
+
+  while (pos < len) {
+    const lt = html.indexOf("<", pos);
+    if (lt === -1) {
+      flushHeadScannerPrefix(state, len);
+      return null;
+    }
+    if (lt + 1 >= len) {
+      flushHeadScannerPrefix(state, isFinal ? len : lt);
+      return null;
+    }
+
+    const next = html[lt + 1];
+
+    if (next === "!") {
+      if (!isFinal && lt + 6 > len) {
+        flushHeadScannerPrefix(state, lt);
+        return null;
+      }
+      if (html.startsWith("<!--", lt)) {
+        if (html[lt + 4] === ">") {
+          pos = lt + 5;
+          continue;
+        }
+        if (html[lt + 4] === "-" && html[lt + 5] === ">") {
+          pos = lt + 6;
+          continue;
+        }
+        const commentEnd = findWorkerCommentEnd(html, lt + 4);
+        if (commentEnd === -1) {
+          if (isFinal) {
+            flushHeadScannerPrefix(state, len);
+            return null;
+          }
+          state.mode = "comment";
+          flushHeadScannerPrefix(state, Math.max(lt + 4, len - 3));
+          return null;
+        }
+        pos = commentEnd;
+        continue;
+      }
+      const declGt = html.indexOf(">", lt + 2);
+      if (declGt === -1) {
+        state.mode = "decl";
+        flushHeadScannerPrefix(state, len);
+        return null;
+      }
+      pos = declGt + 1;
+      continue;
+    }
+
+    if (next === "?") {
+      const piGt = html.indexOf(">", lt + 2);
+      if (piGt === -1) {
+        state.mode = "decl";
+        flushHeadScannerPrefix(state, len);
+        return null;
+      }
+      pos = piGt + 1;
+      continue;
+    }
+
+    const isClose = next === "/";
+    const nameStart = isClose ? lt + 2 : lt + 1;
+    if (nameStart >= len) {
+      flushHeadScannerPrefix(state, isFinal ? len : lt);
+      return null;
+    }
+    if (!isWorkerAsciiAlpha(html.charCodeAt(nameStart))) {
+      pos = lt + 1;
+      continue;
+    }
+
+    let nameEnd = nameStart + 1;
+    while (nameEnd < len) {
+      const c = html[nameEnd];
+      if (c === ">" || c === "/" || isWorkerTagWhitespace(c)) break;
+      nameEnd++;
+    }
+
+    state.tagIsClose = isClose;
+    state.tagName = html.slice(nameStart, Math.min(nameEnd, nameStart + MAX_TRACKED_TAG_NAME_LEN + 1)).toLowerCase();
+
+    if (nameEnd >= len) {
+      state.mode = "tagName";
+      flushHeadScannerPrefix(state, len);
+      return null;
+    }
+
+    state.mode = "tagAttr";
+    state.closingRaw = false;
+    state.tagAttrState = 0;
+    state.quoteChar = "";
+    const openEnd = consumeWorkerTagAttrs(state, nameEnd);
+    if (openEnd === -1) {
+      return null;
+    }
+
+    const result = finishWorkerTag(state, openEnd, isFinal);
+    if (result.truncated !== undefined) return result.truncated;
+    if (result.nextPos === -1) return null;
+    pos = result.nextPos;
+  }
+
+  flushHeadScannerPrefix(state, len);
+  return null;
+}
+
+/**
+ * If `html` contains a complete closing `</head>` tag (outside comments, rawtext elements,
+ * `<template>`, and attribute values), return a valid truncated HTML document ending right after `</head>`.
+ * @param {string} html
+ * @returns {string | null}
+ */
+function truncateAfterHeadClose(html) {
+  return advanceHeadCloseScanner(createHeadScannerState(), html, true);
+}
+
+/**
+ * Read a Response body up to a strict byte limit. If the full body exceeds `maxBytes`
+ * but `</head>` has already closed within `maxBytes`, cancel the stream early and return
+ * the truncated document containing the complete `<head>`.
  * @param {Response} response
  * @param {number} maxBytes
  * @param {AbortSignal} [signal]
@@ -118,39 +565,66 @@ function validateTargetUrl(rawUrl) {
  */
 async function readBoundedText(response, maxBytes, signal) {
   const contentLength = response.headers.get("content-length");
-  if (contentLength && Number(contentLength) > maxBytes) {
-    await response.body?.cancel();
-    return { tooLarge: true };
-  }
+  const declaredOversized = Boolean(contentLength && Number(contentLength) > maxBytes);
 
   if (!response.body) {
+    if (declaredOversized) {
+      return { tooLarge: true };
+    }
     signal?.throwIfAborted();
     const text = await response.text();
     if (new TextEncoder().encode(text).byteLength > maxBytes) {
-      return { tooLarge: true };
+      const truncated = truncateAfterHeadClose(text);
+      return truncated ? { text: truncated } : { tooLarge: true };
     }
     return { text };
   }
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
+  const scannerState = createHeadScannerState();
+  const rawChunks = declaredOversized ? null : /** @type {string[]} */ ([]);
   let totalBytes = 0;
-  let text = "";
 
   try {
     while (true) {
       signal?.throwIfAborted();
       const { done, value } = await reader.read();
       if (done) break;
-      totalBytes += value.byteLength;
-      if (totalBytes > maxBytes) {
+      const remaining = maxBytes - totalBytes;
+      if (value.byteLength > remaining) {
+        const tailText =
+          remaining > 0 ? decoder.decode(value.subarray(0, remaining), { stream: false }) : decoder.decode();
         await reader.cancel();
-        return { tooLarge: true };
+        if (declaredOversized) {
+          const truncated = advanceHeadCloseScanner(scannerState, tailText, true);
+          return truncated ? { text: truncated } : { tooLarge: true };
+        }
+        rawChunks?.push(tailText);
+        const truncated = truncateAfterHeadClose(rawChunks ? rawChunks.join("") : tailText);
+        return truncated ? { text: truncated } : { tooLarge: true };
       }
-      text += decoder.decode(value, { stream: true });
+      totalBytes += value.byteLength;
+      const chunkText = decoder.decode(value, { stream: true });
+      if (declaredOversized) {
+        const truncated = advanceHeadCloseScanner(scannerState, chunkText, false);
+        if (truncated) {
+          await reader.cancel();
+          return { text: truncated };
+        }
+      } else {
+        rawChunks?.push(chunkText);
+      }
     }
-    text += decoder.decode();
-    return { text };
+    const finalTail = decoder.decode();
+    if (declaredOversized) {
+      const truncated = advanceHeadCloseScanner(scannerState, finalTail, true);
+      return truncated ? { text: truncated } : { tooLarge: true };
+    }
+    if (finalTail) {
+      rawChunks?.push(finalTail);
+    }
+    return { text: rawChunks ? rawChunks.join("") : "" };
   } finally {
     reader.releaseLock();
   }

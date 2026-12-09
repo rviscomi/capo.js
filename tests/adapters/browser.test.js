@@ -396,6 +396,74 @@ describe("BrowserAdapter", () => {
       const liveMeta = liveDom.window.document.querySelector("meta");
       assert.equal(adapter.getCharacterPosition(staticMeta), adapter.getCharacterPosition(liveMeta));
     });
+
+    it("should preserve pre-html comments and match exact raw UTF-8 byte offsets via IO.initFromHTML", async () => {
+      setup();
+      const { IO } = await import("../../src/lib/io.js");
+      const { Options } = await import("../../src/lib/options.js");
+
+      const licenseBanner = `<!-- ${"Copyright 2026 Example Corp. ".repeat(40)} -->`;
+      const rawHtml = `\n      ${licenseBanner}\n      <!doctype html>\n      <html\n        lang="en-US"\n        data-theme="light dark"\n      >\n        <head>\n          <meta charset="UTF-8" />\n          <title>MDN-like</title>\n        </head>\n        <body></body>\n      </html>`;
+
+      const io = new IO(document, new Options());
+      io.initFromHTML(rawHtml);
+      const meta = io.getHead().querySelector("meta[charset]");
+
+      const rawTagEnd = rawHtml.indexOf('<meta charset="UTF-8" />') + '<meta charset="UTF-8" />'.length;
+      const expectedBytes = new TextEncoder().encode(rawHtml.slice(0, rawTagEnd)).byteLength;
+      assert.ok(expectedBytes > 1024, "Raw offset should exceed 1024 bytes due to leading comment and whitespace");
+      assert.equal(adapter.getCharacterPosition(meta), expectedBytes);
+
+      // Direct JSDOM (without IO) should also count comments before <html>
+      const directDom = new JSDOM(`${licenseBanner}<!DOCTYPE html><html><head><meta charset="utf-8"></head></html>`);
+      const directMeta = directDom.window.document.querySelector("meta");
+      const directPos = adapter.getCharacterPosition(directMeta);
+      assert.ok(directPos !== null && directPos > 1024);
+    });
+
+    it("should resolve exact raw byte offsets past nested <template> blocks and unquoted apostrophe attributes", async () => {
+      setup();
+      const { IO } = await import("../../src/lib/io.js");
+      const { Options } = await import("../../src/lib/options.js");
+
+      const rawHtml = [
+        "<!DOCTYPE html><html><head>",
+        "<meta name=description content=it's>",
+        '<template id="outer"><template id="inner"><div></template><meta name="inside-outer" content="1"></template>',
+        '<meta charset="utf-8">',
+        "<title>Nested Template</title>",
+        "</head><body><p>That's all</p></body></html>",
+      ].join("");
+
+      const io = new IO(document, new Options());
+      io.initFromHTML(rawHtml);
+      const meta = io.getHead().querySelector("meta[charset]");
+      const expectedEnd = rawHtml.indexOf('<meta charset="utf-8">') + '<meta charset="utf-8">'.length;
+      const expectedBytes = new TextEncoder().encode(rawHtml.slice(0, expectedEnd)).byteLength;
+      assert.equal(adapter.getCharacterPosition(meta), expectedBytes);
+
+      // Non-void HTML tag with `/>` (e.g. `<span/>`) is not self-closing in text/html DOM parsing
+      const spanHtml = '<head><meta name=a><span/><meta name=b></span><meta charset="utf-8"></head>';
+      const ioSpan = new IO(document, new Options());
+      ioSpan.initFromHTML(spanHtml);
+      const spanMeta = ioSpan.getHead().querySelector("meta[charset]");
+      const spanExpectedEnd = spanHtml.indexOf('<meta charset="utf-8">') + '<meta charset="utf-8">'.length;
+      assert.equal(
+        adapter.getCharacterPosition(spanMeta),
+        new TextEncoder().encode(spanHtml.slice(0, spanExpectedEnd)).byteLength,
+      );
+
+      // Document with <html> but no explicit <head> should still resolve exact raw UTF-8 byte offsets
+      const implicitHeadHtml = `<!-- ${"x".repeat(40)} -->\n<!doctype html>\n<html lang="en"><meta charset="utf-8"><title>No Head</title><body><p>Body</p></body></html>`;
+      const ioImplicit = new IO(document, new Options());
+      ioImplicit.initFromHTML(implicitHeadHtml);
+      const implicitMeta = ioImplicit.getHead().querySelector("meta[charset]");
+      const implicitExpectedEnd = implicitHeadHtml.indexOf('<meta charset="utf-8">') + '<meta charset="utf-8">'.length;
+      assert.equal(
+        adapter.getCharacterPosition(implicitMeta),
+        new TextEncoder().encode(implicitHeadHtml.slice(0, implicitExpectedEnd)).byteLength,
+      );
+    });
   });
 
   describe("stringify", () => {

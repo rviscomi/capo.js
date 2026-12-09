@@ -1,4 +1,5 @@
 import { getInvalidBackgroundColor } from "./colors.js";
+import { scanHTMLTokens } from "./html-tokens.js";
 
 /**
  * Escape a string for use inside a double-quoted CSS attribute selector value.
@@ -57,6 +58,8 @@ function unescapeCSS(str) {
  * @property {string[]} styles
  */
 
+const RAWTEXT_AND_RCDATA_TAGS = new Set(["script", "style", "title", "textarea", "xmp"]);
+
 export class IO {
   /**
    * @param {Document|null} document
@@ -73,18 +76,49 @@ export class IO {
   }
 
   /**
+   * Check whether an HTML string contains an actual `<head>` opening tag
+   * (ignoring comments, rawtext elements like `<script>`, and quoted attribute values).
+   * @param {string} html
+   * @returns {boolean}
+   */
+  static hasHeadTag(html) {
+    let found = false;
+    scanHTMLTokens(html, RAWTEXT_AND_RCDATA_TAGS, (token) => {
+      if (token.type === "open" && token.tagLower === "head") {
+        found = true;
+        return false;
+      }
+    });
+    return found;
+  }
+
+  /**
    * @param {string} html
    * @returns {string}
    */
   static formatStaticHeadHTML(html) {
-    const withoutComments = html.replace(/<!--[\s\S]*?-->/g, "");
-    if (/<head(?=[\s>/])/i.test(withoutComments)) {
-      return html.replace(/(<!--[\s\S]*?-->)|(<\/?)head(?=[\s>/])/gi, (match, comment, open) => {
-        if (comment) {
-          return comment;
+    let hasOpenHead = false;
+    /** @type {Array<{ nameStart: number, nameEnd: number }>} */
+    const headSpans = [];
+
+    scanHTMLTokens(html, RAWTEXT_AND_RCDATA_TAGS, (token) => {
+      if ((token.type === "open" || token.type === "close") && token.tagLower === "head") {
+        if (token.type === "open") {
+          hasOpenHead = true;
         }
-        return `${open}static-head`;
-      });
+        headSpans.push({ nameStart: token.nameStart, nameEnd: token.nameEnd });
+      }
+    });
+
+    if (hasOpenHead) {
+      let rewritten = "";
+      let cursor = 0;
+      for (const span of headSpans) {
+        rewritten += html.slice(cursor, span.nameStart) + "static-head";
+        cursor = span.nameEnd;
+      }
+      rewritten += html.slice(cursor);
+      return rewritten;
     }
     return `<static-head>${html}</static-head>`;
   }
@@ -101,9 +135,11 @@ export class IO {
    * @param {string} html
    */
   initFromHTML(html) {
-    const formattedHtml = IO.formatStaticHeadHTML(html.trim());
+    const rawHtml = String(html);
+    const formattedHtml = IO.formatStaticHeadHTML(rawHtml.trim());
     const parser = new (this.document?.defaultView?.DOMParser || DOMParser)();
     const staticDoc = parser.parseFromString(formattedHtml, "text/html");
+    /** @type {any} */ (staticDoc).__capoRawHTML = rawHtml;
     this.initFromStaticHead(staticDoc.querySelector("static-head") || staticDoc.head);
   }
 
@@ -121,11 +157,12 @@ export class IO {
     }
 
     try {
-      let html = await this.getStaticHTML();
-      if (/<head[\s>]/i.test(html)) {
-        html = IO.formatStaticHeadHTML(html);
+      const rawHtml = await this.getStaticHTML();
+      if (rawHtml && IO.hasHeadTag(rawHtml)) {
+        const formattedHtml = IO.formatStaticHeadHTML(rawHtml);
         const parser = new (this.document?.defaultView?.DOMParser || DOMParser)();
-        const staticDoc = parser.parseFromString(html, "text/html");
+        const staticDoc = parser.parseFromString(formattedHtml, "text/html");
+        /** @type {any} */ (staticDoc).__capoRawHTML = rawHtml;
         const staticHead = staticDoc.querySelector("static-head");
 
         if (staticHead) {
@@ -155,6 +192,18 @@ export class IO {
   async getStaticHTML() {
     const url = this.document?.location.href || "";
     const response = await fetch(url);
+    if (response.ok === false) {
+      await response.body?.cancel?.();
+      return "";
+    }
+    const contentType = response.headers?.get?.("content-type");
+    if (contentType) {
+      const mediaType = contentType.split(";")[0].trim().toLowerCase();
+      if (mediaType && mediaType !== "text/html" && mediaType !== "application/xhtml+xml") {
+        await response.body?.cancel?.();
+        return "";
+      }
+    }
     return await response.text();
   }
 
@@ -287,7 +336,7 @@ export class IO {
     const headWeights = result.weights.map((w) => {
       const customValidation = result.customValidations.find((v) => v.element === w.element);
       const validationWarning = result.validationWarnings.find(
-        (v) => v.element === w.element || (v.elements && v.elements.includes(w.element)),
+        (v) => v.element === w.element || (v.elements && v.elements.indexOf(w.element) > 0),
       );
       const isElementValid = !customValidation && !validationWarning;
       return {

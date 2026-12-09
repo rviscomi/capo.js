@@ -771,5 +771,90 @@ describe("rules.js", () => {
         ElementWeights.IMPORT_STYLES,
       );
     });
+
+    it("should weight inert <link> elements without href/imagesrcset or valid preload `as` as OTHER", () => {
+      for (const html of [
+        '<link rel="stylesheet" data-href="https://example.com/theme.css">',
+        '<link rel="stylesheet" href="">',
+        '<link rel="preconnect">',
+        '<link rel="preconnect" href="">',
+        '<link rel="preload" as="script">',
+        '<link rel="preload" href="/a.js">',
+        '<link rel="preload" href="/a.js" as="">',
+        '<link rel="preload" href="/a.js" as=" script ">',
+        '<link rel="preload" href="/a.css" as="stylesheet" fetchpriority="high">',
+        '<link rel="modulepreload">',
+        '<link rel="modulepreload" href="/hero.png" as="image">',
+        '<link rel="modulepreload" href="/font.woff2" as="font">',
+        '<link rel="prefetch">',
+        '<link rel="dns-prefetch">',
+        '<link rel="prerender" href="">',
+        '<link rel="expect" blocking="render">',
+      ]) {
+        assert.strictEqual(getWeight(createElement(html), adapter), ElementWeights.OTHER, `Expected OTHER for ${html}`);
+      }
+
+      // Whitespace-only href resolves to the document URL and still fetches per HTML spec
+      assert.strictEqual(
+        getWeight(createElement('<link rel="stylesheet" href=" ">'), adapter),
+        ElementWeights.SYNC_STYLES,
+      );
+
+      // WHATWG modulepreload destinations ("style", "json", "text", and script-like) remain weighted,
+      // and unknown keywords ("no state") default to "script" per §4.6.8.12
+      for (const asDest of ["style", "json", "text", "worker", "", "bogus"]) {
+        assert.strictEqual(
+          getWeight(createElement(`<link rel="modulepreload" href="/mod.${asDest || "js"}" as="${asDest}">`), adapter),
+          ElementWeights.PRELOAD,
+          `Expected PRELOAD for modulepreload as="${asDest}"`,
+        );
+      }
+
+      // Combined rel="preload modulepreload" still initiates preload when `as` is valid for preload
+      assert.strictEqual(
+        getWeight(createElement('<link rel="preload modulepreload" as="image" href="/hero.png">'), adapter),
+        ElementWeights.PRELOAD,
+      );
+
+      // Valid imagesrcset-only image preload should still be weighted as PRELOAD / PRECONNECT (high priority)
+      assert.strictEqual(
+        getWeight(
+          createElement('<link rel="preload" as="image" imagesrcset="/hero-1x.webp 1x, /hero-2x.webp 2x">'),
+          adapter,
+        ),
+        ElementWeights.PRELOAD,
+      );
+      assert.strictEqual(
+        getWeight(
+          createElement('<link rel="preload" as="image" imagesrcset="/hero-1x.webp 1x" fetchpriority="high">'),
+          adapter,
+        ),
+        ElementWeights.PRECONNECT,
+      );
+    });
+
+    it("should weight classic <script nomodule> as OTHER while keeping module scripts weighted", () => {
+      assert.strictEqual(
+        getWeight(createElement('<script src="/polyfills.js" nomodule></script>'), adapter),
+        ElementWeights.OTHER,
+      );
+      assert.strictEqual(
+        getWeight(createElement('<script src="/polyfills.js" defer nomodule></script>'), adapter),
+        ElementWeights.OTHER,
+      );
+      assert.strictEqual(
+        getWeight(createElement('<script src="/polyfills.js" async nomodule></script>'), adapter),
+        ElementWeights.OTHER,
+      );
+      assert.strictEqual(
+        getWeight(createElement("<script nomodule>console.log('legacy')</script>"), adapter),
+        ElementWeights.OTHER,
+      );
+      // Browsers ignore nomodule on type="module" and still fetch/execute it
+      assert.strictEqual(
+        getWeight(createElement('<script type="module" src="/app.js" nomodule></script>'), adapter),
+        ElementWeights.DEFER_SCRIPT,
+      );
+    });
   });
 });

@@ -17,6 +17,8 @@ const DISALLOWED_DATA_BLOCK_ATTRS = [
   "fetchpriority",
 ];
 
+const OBSOLETE_SCRIPT_ATTRS = ["charset", "language", "event", "for"];
+
 /**
  * @param {any} element
  * @param {AdapterInterface} adapter
@@ -74,6 +76,12 @@ export function validateScript(element, adapter) {
       warnings.push(
         `The ${disallowed.join(", ")} attribute${disallowed.length > 1 ? "s" : ""} must not be specified on ${targetDesc} element.`,
       );
+    }
+  }
+
+  for (const attr of OBSOLETE_SCRIPT_ATTRS) {
+    if (adapter.hasAttribute(element, attr)) {
+      warnings.push(`The ${attr} attribute on <script> is obsolete.`);
     }
   }
 
