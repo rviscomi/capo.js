@@ -1,6 +1,37 @@
 import { getInvalidBackgroundColor } from "./colors.js";
 
 /**
+ * Escape a string for use inside a double-quoted CSS attribute selector value.
+ * Control characters (including newlines/tabs) are encoded as CSS hex escapes so
+ * querySelectorAll matches multiline attribute values accurately.
+ * @param {string} str
+ * @returns {string}
+ */
+function escapeCSSString(str) {
+  return `"${str.replace(/["\\\u0000-\u001f\u007f]/g, (ch) => {
+    if (ch === '"' || ch === "\\") {
+      return `\\${ch}`;
+    }
+    return `\\${ch.charCodeAt(0).toString(16)} `;
+  })}"`;
+}
+
+/**
+ * Unescape CSS identifier or string escape sequences (both hex escapes like `\31 ` / `\a `
+ * and single-character escapes like `\:` / `\"`).
+ * @param {string} str
+ * @returns {string}
+ */
+function unescapeCSS(str) {
+  return str.replace(/\\([0-9a-fA-F]{1,6})[ \t\n\r\f]?|\\([\s\S])/g, (_, hex, ch) => {
+    if (hex !== undefined) {
+      return String.fromCodePoint(parseInt(hex, 16));
+    }
+    return ch;
+  });
+}
+
+/**
  * @typedef {import('./options.js').Options} Options
  * @typedef {import('../analyzer.js').AnalysisResult} AnalysisResult
  *
@@ -46,8 +77,14 @@ export class IO {
    * @returns {string}
    */
   static formatStaticHeadHTML(html) {
-    if (/<head[\s>]/i.test(html)) {
-      return html.replace(/(\<\/?)(head)/gi, "$1static-head");
+    const withoutComments = html.replace(/<!--[\s\S]*?-->/g, "");
+    if (/<head(?=[\s>/])/i.test(withoutComments)) {
+      return html.replace(/(<!--[\s\S]*?-->)|(<\/?)head(?=[\s>/])/gi, (match, comment, open) => {
+        if (comment) {
+          return comment;
+        }
+        return `${open}static-head`;
+      });
     }
     return `<static-head>${html}</static-head>`;
   }
@@ -129,9 +166,16 @@ export class IO {
    * @returns {string}
    */
   stringifyElement(element) {
+    const escapeIdent =
+      typeof CSS !== "undefined" && typeof CSS.escape === "function"
+        ? (/** @type {string} */ s) => CSS.escape(s)
+        : (/** @type {string} */ s) =>
+            s
+              .replace(/([^\w-\u0080-\uffff])/g, "\\$1")
+              .replace(/^(-?\d)/, (m) => (m.length === 2 ? `-\\3${m[1]} ` : `\\3${m} `));
     return element.getAttributeNames().reduce((/** @type {string} */ id, /** @type {string} */ attr) => {
-      return (id += `[${CSS.escape(attr)}=${JSON.stringify(element.getAttribute(attr))}]`);
-    }, element.nodeName);
+      return (id += `[${escapeIdent(attr)}=${escapeCSSString(element.getAttribute(attr) ?? "")}]`);
+    }, escapeIdent(element.nodeName));
   }
 
   /**
@@ -149,7 +193,12 @@ export class IO {
     }
 
     const selector = this.stringifyElement(element);
-    const candidates = Array.from(head.querySelectorAll(selector));
+    let candidates;
+    try {
+      candidates = Array.from(head.querySelectorAll(selector));
+    } catch {
+      return element;
+    }
     if (candidates.length === 0) {
       return element;
     }
@@ -184,29 +233,42 @@ export class IO {
    * @returns {any}
    */
   createElementFromSelector(selector) {
-    const match = selector.match(/^[A-Za-z]+/);
+    if (!selector || typeof selector !== "string") {
+      return;
+    }
+    const match = selector.match(/^[A-Za-z][A-Za-z0-9-]*/);
     const tagName = match ? match[0] : null;
 
     if (!tagName) {
       return;
     }
 
-    // Create the new element
-    const element = document.createElement(tagName);
+    const doc = this.document || (typeof document !== "undefined" ? document : null);
+    if (!doc) {
+      return;
+    }
 
-    // Extract the attribute key-value pairs from the selector
-    const attributes = selector.match(/\[([A-Za-z-]+)="([^"]+)"\]/g) || [];
+    // Create the new element
+    const element = doc.createElement(tagName);
+
+    // Extract the attribute key-value pairs from the selector (supporting CSS hex/char escapes and Unicode)
+    const attributes = selector.match(/\[((?:\\[\s\S]|[^[\]="\\])+)="((?:\\[\s\S]|[^"\\])*)"\]/g) || [];
 
     // Set the attributes on the new element
     attributes.forEach((attribute) => {
       // Trim square brackets
       attribute = attribute.slice(1, -1);
       const delimeterPosition = attribute.indexOf("=");
-      // Everything before the =
-      const key = attribute.slice(0, delimeterPosition);
-      // Everything after the =, with quotes trimmed
-      const value = attribute.slice(delimeterPosition + 1).slice(1, -1);
-      element.setAttribute(key, value);
+      // Everything before the =, unescaping CSS identifier escapes
+      const key = unescapeCSS(attribute.slice(0, delimeterPosition));
+      // Everything after the =, unescaping CSS string escapes (with quotes trimmed)
+      const rawValue = attribute.slice(delimeterPosition + 1);
+      const value = unescapeCSS(rawValue.slice(1, -1));
+      try {
+        element.setAttribute(key, value);
+      } catch {
+        // Ignore malformed attribute names
+      }
     });
 
     return element;
@@ -236,20 +298,22 @@ export class IO {
 
     // Log custom validations (e.g. origin trials) at the top level
     result.customValidations.forEach((v) => {
-      if (v.warnings.length > 0) {
-        this.console.warn(`${this.options.loggingPrefix}${v.warnings[0]}`, v.element, v.payload || "");
-      }
+      v.warnings.forEach((warning) => {
+        this.console.warn(`${this.options.loggingPrefix}${warning}`, v.element, v.payload || "");
+      });
     });
 
     this.visualizeHead("Actual", headElement, headWeights);
 
     const sortedHeadWeights = [...headWeights].sort((a, b) => b.weight - a.weight);
-    const sortedHeadElement = headElement.cloneNode(false);
-    sortedHeadWeights.forEach(({ element }) => {
-      if (element) {
-        sortedHeadElement.appendChild(element.cloneNode(true));
-      }
-    });
+    const sortedHeadElement = headElement ? headElement.cloneNode(false) : null;
+    if (sortedHeadElement) {
+      sortedHeadWeights.forEach(({ element }) => {
+        if (element) {
+          sortedHeadElement.appendChild(element.cloneNode(true));
+        }
+      });
+    }
     this.visualizeHead("Sorted", sortedHeadElement, sortedHeadWeights);
 
     return headWeights;
@@ -267,6 +331,9 @@ export class IO {
     const numWeight = +weight;
     const viz = this.getElementVisualization(numWeight, isValid);
     let element = this.createElementFromSelector(selector);
+    if (!element) {
+      return;
+    }
     const parser = new (this.document?.defaultView?.DOMParser || DOMParser)();
     const doc = parser.parseFromString(html || "", "text/html");
     const nodes = [...doc.head.childNodes, ...doc.body.childNodes];
@@ -286,12 +353,10 @@ export class IO {
    * @param {boolean} [params.omitPrefix]
    */
   logElement({ viz, weight, element, isValid, customValidations = {}, omitPrefix = false }) {
-    if (!omitPrefix) {
-      viz.visual = `${this.options.loggingPrefix}${viz.visual}`;
-    }
+    const visual = omitPrefix ? viz.visual : `${this.options.loggingPrefix}${viz.visual}`;
 
     let loggingLevel = "log";
-    const args = [viz.visual, viz.style, weight + 1, element];
+    const args = [visual, viz.style, weight + 1, element];
 
     if (!this.options.isValidationEnabled()) {
       this.console[loggingLevel](...args);
@@ -300,11 +365,9 @@ export class IO {
 
     const { payload, warnings } = customValidations;
     if (payload && Object.keys(payload).length > 0) {
-      if (typeof payload.expiry === "string") {
-        // Deserialize origin trial expiration dates.
-        payload.expiry = new Date(payload.expiry);
-      }
-      args.push(payload);
+      const logPayload =
+        typeof payload.expiry === "string" ? { ...payload, expiry: new Date(payload.expiry) } : payload;
+      args.push(logPayload);
     }
 
     if (warnings?.length) {

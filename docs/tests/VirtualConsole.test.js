@@ -128,4 +128,33 @@ describe("VirtualConsole", () => {
     const output = virtualConsole.renderLog("Check https://example.com/foo&quot;bar");
     expect(output).toContain('href="https://example.com/foo%22bar"');
   });
+
+  it("should not crash when %c is followed by a non-string argument like an HTMLElement", () => {
+    const meta = document.createElement("meta");
+    meta.setAttribute("name", "viewport");
+    meta.setAttribute("content", "width=%c");
+    const output = virtualConsole.renderLog('[Capo] Invalid width "%c".', meta, "");
+    expect(output).toContain("%c");
+    expect(output).toContain('<span class="tag">meta</span>');
+  });
+
+  it("should escape quotes and HTML in style arguments to prevent attribute injection", () => {
+    const output = virtualConsole.renderLog("%ctext", 'color: red" onclick="alert(1)');
+    expect(output).not.toContain('onclick="alert(1)"');
+    expect(output).toContain("&quot;");
+  });
+
+  it("should reset styling cleanly on empty-string %c style argument", () => {
+    const output = virtualConsole.renderLog("%cfoo%cbar", "color: red", "");
+    expect(output).toBe('<span class="color-bar-item" style="color: red">foo</span>bar');
+  });
+
+  it("should preserve trailing arguments when multiple %c tokens precede a non-string argument", () => {
+    const meta = document.createElement("meta");
+    meta.setAttribute("name", "viewport");
+    const output = virtualConsole.renderLog('[Capo] Invalid "%c" and "%c".', meta, "trailing details");
+    expect(output).toContain("[Capo] Invalid &quot;%c&quot; and &quot;%c&quot;.");
+    expect(output).toContain('<span class="tag">meta</span>');
+    expect(output).toContain("trailing details");
+  });
 });

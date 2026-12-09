@@ -129,8 +129,22 @@ export class VirtualConsole extends HTMLElement {
     let skipArgs = 0;
     for (let j = 1; j < fragments.length; j++) {
       const fragment = fragments[j];
-      const styleArg = args[index + j];
-      if (!styleArg) {
+      const styleArg = args[index + 1 + skipArgs];
+      if (typeof styleArg !== "string") {
+        if (currentGroup.length > 0) {
+          result.push(`<div class="color-bar" data-console-block="true">${currentGroup.join("")}</div>`);
+          currentGroup = [];
+        }
+        result.push(linkifyURLs(nlToBr(escapeHTML(`%c${fragment}`))));
+        continue;
+      }
+      if (styleArg === "") {
+        if (currentGroup.length > 0) {
+          result.push(`<div class="color-bar" data-console-block="true">${currentGroup.join("")}</div>`);
+          currentGroup = [];
+        }
+        result.push(linkifyURLs(nlToBr(escapeHTML(fragment))));
+        skipArgs++;
         continue;
       }
       const style =
@@ -141,7 +155,7 @@ export class VirtualConsole extends HTMLElement {
         style &&
         (style.includes("background-color") || style.includes("background-image")) &&
         (fragment === " " || fragment === "");
-      const span = `<span class="color-bar-item" style="${style}">${linkifyURLs(nlToBr(escapeHTML(fragment)))}</span>`;
+      const span = `<span class="color-bar-item" style="${escapeHTML(style)}">${linkifyURLs(nlToBr(escapeHTML(fragment)))}</span>`;
 
       if (isColorBarSpan) {
         currentGroup.push(span);
