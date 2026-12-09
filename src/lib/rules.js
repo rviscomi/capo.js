@@ -73,6 +73,62 @@ export function isTitle(element, adapter) {
   return adapter.getTagName(element) === "title";
 }
 
+const JS_MIME_TYPES = new Set([
+  "application/ecmascript",
+  "application/javascript",
+  "application/x-ecmascript",
+  "application/x-javascript",
+  "text/ecmascript",
+  "text/javascript",
+  "text/javascript1.0",
+  "text/javascript1.1",
+  "text/javascript1.2",
+  "text/javascript1.3",
+  "text/javascript1.4",
+  "text/javascript1.5",
+  "text/jscript",
+  "text/livescript",
+  "text/x-ecmascript",
+  "text/x-javascript",
+]);
+
+/**
+ * Tokenize a link element's rel attribute per HTML spec (ASCII whitespace-separated).
+ * @param {any} element
+ * @param {AdapterInterface} adapter
+ * @returns {string[]}
+ */
+function getRelTokens(element, adapter) {
+  const rel = adapter.getAttribute(element, "rel");
+  if (!rel) {
+    return [];
+  }
+  return rel.trim().toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+/**
+ * Return normalized script type (excluding MIME parameters).
+ * @param {any} element
+ * @param {AdapterInterface} adapter
+ * @returns {string}
+ */
+function getNormalizedScriptType(element, adapter) {
+  const type = adapter.getAttribute(element, "type");
+  if (!type) {
+    return "";
+  }
+  return type.split(";")[0].trim().toLowerCase();
+}
+
+/**
+ * Check whether a script type is executable JavaScript (classic or module).
+ * @param {string} normalizedType
+ * @returns {boolean}
+ */
+function isExecutableScriptType(normalizedType) {
+  return normalizedType === "" || normalizedType === "module" || JS_MIME_TYPES.has(normalizedType);
+}
+
 /**
  * Check if element is a high-priority preload link
  * @param {any} element
@@ -84,8 +140,8 @@ export function isHighPriorityPreload(element, adapter) {
     return false;
   }
 
-  const rel = adapter.getAttribute(element, "rel")?.toLowerCase();
-  if (rel !== "preload" && rel !== "modulepreload") {
+  const relTokens = getRelTokens(element, adapter);
+  if (!relTokens.includes("preload") && !relTokens.includes("modulepreload")) {
     return false;
   }
 
@@ -104,8 +160,8 @@ export function isPreconnect(element, adapter) {
     return false;
   }
 
-  const rel = adapter.getAttribute(element, "rel");
-  return rel?.toLowerCase() === "preconnect" || isHighPriorityPreload(element, adapter);
+  const relTokens = getRelTokens(element, adapter);
+  return relTokens.includes("preconnect") || isHighPriorityPreload(element, adapter);
 }
 
 /**
@@ -115,10 +171,15 @@ export function isPreconnect(element, adapter) {
  * @returns {boolean}
  */
 export function isAsyncScript(element, adapter) {
+  if (adapter.getTagName(element) !== "script") {
+    return false;
+  }
+  const normalizedType = getNormalizedScriptType(element, adapter);
+  if (!isExecutableScriptType(normalizedType)) {
+    return false;
+  }
   return (
-    adapter.getTagName(element) === "script" &&
-    adapter.hasAttribute(element, "src") &&
-    adapter.hasAttribute(element, "async")
+    adapter.hasAttribute(element, "async") && (adapter.hasAttribute(element, "src") || normalizedType === "module")
   );
 }
 
@@ -129,7 +190,7 @@ export function isAsyncScript(element, adapter) {
  * @returns {boolean}
  */
 export function isImportStyles(element, adapter) {
-  const importRe = /@import/;
+  const importRe = /@import/i;
 
   if (adapter.getTagName(element) === "style") {
     const media = adapter.getAttribute(element, "media");
@@ -153,27 +214,17 @@ export function isSyncScript(element, adapter) {
     return false;
   }
 
+  const normalizedType = getNormalizedScriptType(element, adapter);
+  if (!isExecutableScriptType(normalizedType) || normalizedType === "module") {
+    return false;
+  }
+
   if (adapter.hasAttribute(element, "src") && adapter.hasAttribute(element, "defer")) {
     return false;
   }
 
-  if (adapter.hasAttribute(element, "src")) {
-    const type = adapter.getAttribute(element, "type");
-    if (type && type.toLowerCase() === "module") {
-      return false;
-    }
-  }
-
   if (adapter.hasAttribute(element, "src") && adapter.hasAttribute(element, "async")) {
     return false;
-  }
-
-  const type = adapter.getAttribute(element, "type");
-  if (type) {
-    const normalizedType = type.toLowerCase().trim();
-    if (normalizedType.includes("json") || normalizedType === "speculationrules") {
-      return false;
-    }
   }
 
   return true;
@@ -197,8 +248,8 @@ export function isSyncStyles(element, adapter) {
   }
 
   if (tagName === "link") {
-    const rel = adapter.getAttribute(element, "rel");
-    if (rel?.toLowerCase() === "stylesheet") {
+    const relTokens = getRelTokens(element, adapter);
+    if (relTokens.includes("stylesheet") && !relTokens.includes("alternate")) {
       const media = adapter.getAttribute(element, "media");
       if (media && media.toLowerCase().trim() === "print") {
         return false;
@@ -221,13 +272,8 @@ export function isPreload(element, adapter) {
     return false;
   }
 
-  const rel = adapter.getAttribute(element, "rel");
-  if (!rel) {
-    return false;
-  }
-
-  const relLower = rel.toLowerCase();
-  return relLower === "preload" || relLower === "modulepreload";
+  const relTokens = getRelTokens(element, adapter);
+  return relTokens.includes("preload") || relTokens.includes("modulepreload");
 }
 
 /**
@@ -241,20 +287,20 @@ export function isDeferScript(element, adapter) {
     return false;
   }
 
-  if (!adapter.hasAttribute(element, "src")) {
+  const normalizedType = getNormalizedScriptType(element, adapter);
+  if (!isExecutableScriptType(normalizedType)) {
     return false;
   }
 
-  if (adapter.hasAttribute(element, "defer")) {
+  if (adapter.hasAttribute(element, "async")) {
+    return false;
+  }
+
+  if (normalizedType === "module") {
     return true;
   }
 
-  const type = adapter.getAttribute(element, "type");
-  if (type && type.toLowerCase() === "module") {
-    return !adapter.hasAttribute(element, "async");
-  }
-
-  return false;
+  return adapter.hasAttribute(element, "src") && adapter.hasAttribute(element, "defer");
 }
 
 /**
@@ -275,13 +321,8 @@ export function isPrefetchPrerender(element, adapter) {
     return false;
   }
 
-  const rel = adapter.getAttribute(element, "rel");
-  if (!rel) {
-    return false;
-  }
-
-  const relLower = rel.toLowerCase();
-  return relLower === "prefetch" || relLower === "dns-prefetch" || relLower === "prerender";
+  const relTokens = getRelTokens(element, adapter);
+  return relTokens.includes("prefetch") || relTokens.includes("dns-prefetch") || relTokens.includes("prerender");
 }
 
 /**

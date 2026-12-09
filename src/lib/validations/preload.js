@@ -4,6 +4,19 @@
  */
 
 /**
+ * @param {any} element
+ * @param {AdapterInterface} adapter
+ * @returns {string[]}
+ */
+function getRelTokens(element, adapter) {
+  const rel = adapter.getAttribute(element, "rel");
+  if (!rel) {
+    return [];
+  }
+  return rel.trim().toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+/**
  * Find an element with matching source using adapter
  * @param {any} parent - Parent element to search within
  * @param {string} sourceUrl - URL to match
@@ -22,8 +35,17 @@ export function findElementWithSource(parent, sourceUrl, excludeElement, adapter
     const tagName = adapter.getTagName(child);
 
     if (tagName === "link") {
-      const rel = adapter.getAttribute(child, "rel");
-      if (rel && /\b(preload|modulepreload)\b/i.test(rel)) {
+      const relTokens = getRelTokens(child, adapter);
+      if (
+        relTokens.includes("preload") ||
+        relTokens.includes("modulepreload") ||
+        !relTokens.includes("stylesheet") ||
+        relTokens.includes("alternate")
+      ) {
+        continue;
+      }
+      const media = adapter.getAttribute(child, "media");
+      if (media && media.toLowerCase().trim() === "print") {
         continue;
       }
 
@@ -55,9 +77,8 @@ export function isUnnecessaryPreload(element, adapter, parentElement = null) {
   if (tagName !== "link") {
     return false;
   }
-  const rel = adapter.getAttribute(element, "rel");
-  const relLower = rel?.toLowerCase();
-  if (relLower !== "preload" && relLower !== "modulepreload") {
+  const relTokens = getRelTokens(element, adapter);
+  if (!relTokens.includes("preload") && !relTokens.includes("modulepreload")) {
     return false;
   }
   const href = adapter.getAttribute(element, "href");
@@ -82,8 +103,8 @@ export function isInvalidFontPreload(element, adapter) {
   if (tagName !== "link") {
     return false;
   }
-  const rel = adapter.getAttribute(element, "rel");
-  if (rel?.toLowerCase() !== "preload") {
+  const relTokens = getRelTokens(element, adapter);
+  if (!relTokens.includes("preload")) {
     return false;
   }
   const as = adapter.getAttribute(element, "as");

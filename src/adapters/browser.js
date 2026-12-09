@@ -188,7 +188,14 @@ export class BrowserAdapter extends AdapterInterface {
     }
     const outerHTML = node.ownerDocument.documentElement.outerHTML;
     if (outerHTML && node.outerHTML) {
-      return outerHTML.indexOf(node.outerHTML) + node.outerHTML.length;
+      const idx = outerHTML.indexOf(node.outerHTML);
+      if (idx === -1) {
+        return null;
+      }
+      const doctype = node.ownerDocument.doctype;
+      const doctypePrefix = doctype ? `<!DOCTYPE ${doctype.name}>` : "";
+      const prefix = doctypePrefix + outerHTML.slice(0, idx + node.outerHTML.length);
+      return new TextEncoder().encode(prefix).byteLength;
     }
     return null;
   }

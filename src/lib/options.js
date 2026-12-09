@@ -127,11 +127,11 @@ export class Options {
     }
 
     if (typeof palette === "string") {
-      this.palette = colors.Palettes[palette];
+      this.palette = [...colors.Palettes[palette]];
       return;
     }
 
-    this.palette = palette;
+    this.palette = [...palette];
   }
 
   /**

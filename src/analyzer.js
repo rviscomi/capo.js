@@ -79,7 +79,7 @@ import { getValidationWarnings, getCustomValidations } from "./lib/validation.js
  * console.log(`${results.validationWarnings.length} document warnings`);
  */
 export function analyzeHead(headNode, adapter, options = {}) {
-  const { includeValidation = true, includeCustomValidations = true, pageOrigin = null } = options;
+  const { includeValidation = true, includeCustomValidations = true, pageOrigin = undefined } = options;
 
   // Pass 1: Compute weights for all elements
   const weights = rules.getHeadWeights(headNode, adapter);

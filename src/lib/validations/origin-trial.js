@@ -20,7 +20,7 @@ function isSameOrigin(a, b) {
 function isSubdomain(tokenOrigin, pageUrl) {
   const urlA = new URL(tokenOrigin);
   const urlB = new URL(pageUrl);
-  return urlB.host.endsWith(`.${urlA.host}`);
+  return urlA.protocol === urlB.protocol && urlB.host.endsWith(`.${urlA.host}`);
 }
 
 /**
@@ -44,7 +44,7 @@ export function decodeOriginTrialToken(token) {
  * @param {string|null} [pageOrigin=null]
  * @returns {CustomValidationResult}
  */
-export function validateOriginTrial(element, adapter, pageOrigin = null) {
+export function validateOriginTrial(element, adapter, pageOrigin = undefined) {
   /** @type {CustomValidationResult} */
   const metadata = {
     ruleId: "no-invalid-origin-trial",
@@ -60,19 +60,32 @@ export function validateOriginTrial(element, adapter, pageOrigin = null) {
     return metadata;
   }
 
-  if (metadata.payload.expiry < new Date()) {
+  const expiry = metadata.payload?.expiry;
+  if (!(expiry instanceof Date) || Number.isNaN(expiry.getTime())) {
+    metadata.warnings?.push("Invalid origin trial token: invalid expiry");
+  } else if (expiry < new Date()) {
     metadata.warnings?.push("Invalid origin trial token: expired");
   }
 
-  const targetOrigin = pageOrigin || (typeof document !== "undefined" && document.location && document.location.href);
+  const targetOrigin =
+    pageOrigin !== undefined
+      ? pageOrigin
+      : typeof document !== "undefined" && document.location && document.location.href;
   if (targetOrigin) {
-    if (!isSameOrigin(metadata.payload.origin, targetOrigin)) {
-      const subdomain = isSubdomain(metadata.payload.origin, targetOrigin);
-      if (subdomain && !metadata.payload.isSubdomain) {
-        metadata.warnings?.push("Invalid origin trial token: invalid subdomain");
-      } else if (!subdomain && !metadata.payload.isThirdParty) {
-        metadata.warnings?.push("Invalid origin trial token: invalid third-party origin");
+    try {
+      if (typeof metadata.payload?.origin !== "string") {
+        throw new TypeError("Missing token origin");
       }
+      if (!isSameOrigin(metadata.payload.origin, targetOrigin)) {
+        const subdomain = isSubdomain(metadata.payload.origin, targetOrigin);
+        if (subdomain && !metadata.payload.isSubdomain) {
+          metadata.warnings?.push("Invalid origin trial token: invalid subdomain");
+        } else if (!subdomain && !metadata.payload.isThirdParty) {
+          metadata.warnings?.push("Invalid origin trial token: invalid third-party origin");
+        }
+      }
+    } catch {
+      metadata.warnings?.push("Invalid origin trial token: invalid origin");
     }
   }
 

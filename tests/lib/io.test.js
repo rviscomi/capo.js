@@ -167,5 +167,37 @@ describe("IO", () => {
       assert.ok(head.querySelector("title"));
       assert.strictEqual(head.querySelector("title").textContent, "Snippet Test");
     });
+
+    it("should not rewrite <header> tags or match commented <head>", () => {
+      const withHeader = "<html><head><title>T</title></head><body><header>H</header></body></html>";
+      assert.strictEqual(
+        IO.formatStaticHeadHTML(withHeader),
+        "<html><static-head><title>T</title></static-head><body><header>H</header></body></html>",
+      );
+
+      const commented = "<!-- <head> --><title>T</title>";
+      assert.strictEqual(
+        IO.formatStaticHeadHTML(commented),
+        "<static-head><!-- <head> --><title>T</title></static-head>",
+      );
+    });
+  });
+
+  describe("input immutability and null safety", () => {
+    it("should not mutate caller viz or payload objects in logElement", () => {
+      const { document } = createDocument("");
+      const io = new IO(document, new Options(), mockConsole());
+      const viz = { visual: "test", style: "color: red" };
+      const payload = { expiry: "2025-01-01" };
+      io.logElement({
+        viz,
+        weight: 1,
+        element: document.createElement("meta"),
+        isValid: true,
+        customValidations: { payload, warnings: [] },
+      });
+      assert.strictEqual(viz.visual, "test");
+      assert.strictEqual(typeof payload.expiry, "string");
+    });
   });
 });

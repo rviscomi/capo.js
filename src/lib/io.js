@@ -46,8 +46,14 @@ export class IO {
    * @returns {string}
    */
   static formatStaticHeadHTML(html) {
-    if (/<head[\s>]/i.test(html)) {
-      return html.replace(/(\<\/?)(head)/gi, "$1static-head");
+    const withoutComments = html.replace(/<!--[\s\S]*?-->/g, "");
+    if (/<head(?=[\s>/])/i.test(withoutComments)) {
+      return html.replace(/(<!--[\s\S]*?-->)|(<\/?)head(?=[\s>/])/gi, (match, comment, open) => {
+        if (comment) {
+          return comment;
+        }
+        return `${open}static-head`;
+      });
     }
     return `<static-head>${html}</static-head>`;
   }
@@ -129,9 +135,13 @@ export class IO {
    * @returns {string}
    */
   stringifyElement(element) {
+    const escapeIdent =
+      typeof CSS !== "undefined" && typeof CSS.escape === "function"
+        ? (/** @type {string} */ s) => CSS.escape(s)
+        : (/** @type {string} */ s) => s.replace(/([^\w-])/g, "\\$1");
     return element.getAttributeNames().reduce((/** @type {string} */ id, /** @type {string} */ attr) => {
-      return (id += `[${CSS.escape(attr)}=${JSON.stringify(element.getAttribute(attr))}]`);
-    }, element.nodeName);
+      return (id += `[${escapeIdent(attr)}=${JSON.stringify(element.getAttribute(attr))}]`);
+    }, escapeIdent(element.nodeName));
   }
 
   /**
@@ -149,7 +159,12 @@ export class IO {
     }
 
     const selector = this.stringifyElement(element);
-    const candidates = Array.from(head.querySelectorAll(selector));
+    let candidates;
+    try {
+      candidates = Array.from(head.querySelectorAll(selector));
+    } catch {
+      return element;
+    }
     if (candidates.length === 0) {
       return element;
     }
@@ -184,18 +199,26 @@ export class IO {
    * @returns {any}
    */
   createElementFromSelector(selector) {
-    const match = selector.match(/^[A-Za-z]+/);
+    if (!selector || typeof selector !== "string") {
+      return;
+    }
+    const match = selector.match(/^[A-Za-z][A-Za-z0-9-]*/);
     const tagName = match ? match[0] : null;
 
     if (!tagName) {
       return;
     }
 
+    const doc = this.document || (typeof document !== "undefined" ? document : null);
+    if (!doc) {
+      return;
+    }
+
     // Create the new element
-    const element = document.createElement(tagName);
+    const element = doc.createElement(tagName);
 
     // Extract the attribute key-value pairs from the selector
-    const attributes = selector.match(/\[([A-Za-z-]+)="([^"]+)"\]/g) || [];
+    const attributes = selector.match(/\[([A-Za-z0-9_:-]+)="((?:\\.|[^"\\])*)"\]/g) || [];
 
     // Set the attributes on the new element
     attributes.forEach((attribute) => {
@@ -204,8 +227,14 @@ export class IO {
       const delimeterPosition = attribute.indexOf("=");
       // Everything before the =
       const key = attribute.slice(0, delimeterPosition);
-      // Everything after the =, with quotes trimmed
-      const value = attribute.slice(delimeterPosition + 1).slice(1, -1);
+      // Everything after the =, with JSON-quoted string parsed safely
+      const rawValue = attribute.slice(delimeterPosition + 1);
+      let value;
+      try {
+        value = JSON.parse(rawValue);
+      } catch {
+        value = rawValue.slice(1, -1);
+      }
       element.setAttribute(key, value);
     });
 
@@ -236,20 +265,22 @@ export class IO {
 
     // Log custom validations (e.g. origin trials) at the top level
     result.customValidations.forEach((v) => {
-      if (v.warnings.length > 0) {
-        this.console.warn(`${this.options.loggingPrefix}${v.warnings[0]}`, v.element, v.payload || "");
-      }
+      v.warnings.forEach((warning) => {
+        this.console.warn(`${this.options.loggingPrefix}${warning}`, v.element, v.payload || "");
+      });
     });
 
     this.visualizeHead("Actual", headElement, headWeights);
 
     const sortedHeadWeights = [...headWeights].sort((a, b) => b.weight - a.weight);
-    const sortedHeadElement = headElement.cloneNode(false);
-    sortedHeadWeights.forEach(({ element }) => {
-      if (element) {
-        sortedHeadElement.appendChild(element.cloneNode(true));
-      }
-    });
+    const sortedHeadElement = headElement ? headElement.cloneNode(false) : null;
+    if (sortedHeadElement) {
+      sortedHeadWeights.forEach(({ element }) => {
+        if (element) {
+          sortedHeadElement.appendChild(element.cloneNode(true));
+        }
+      });
+    }
     this.visualizeHead("Sorted", sortedHeadElement, sortedHeadWeights);
 
     return headWeights;
@@ -267,6 +298,9 @@ export class IO {
     const numWeight = +weight;
     const viz = this.getElementVisualization(numWeight, isValid);
     let element = this.createElementFromSelector(selector);
+    if (!element) {
+      return;
+    }
     const parser = new (this.document?.defaultView?.DOMParser || DOMParser)();
     const doc = parser.parseFromString(html || "", "text/html");
     const nodes = [...doc.head.childNodes, ...doc.body.childNodes];
@@ -286,12 +320,10 @@ export class IO {
    * @param {boolean} [params.omitPrefix]
    */
   logElement({ viz, weight, element, isValid, customValidations = {}, omitPrefix = false }) {
-    if (!omitPrefix) {
-      viz.visual = `${this.options.loggingPrefix}${viz.visual}`;
-    }
+    const visual = omitPrefix ? viz.visual : `${this.options.loggingPrefix}${viz.visual}`;
 
     let loggingLevel = "log";
-    const args = [viz.visual, viz.style, weight + 1, element];
+    const args = [visual, viz.style, weight + 1, element];
 
     if (!this.options.isValidationEnabled()) {
       this.console[loggingLevel](...args);
@@ -300,11 +332,9 @@ export class IO {
 
     const { payload, warnings } = customValidations;
     if (payload && Object.keys(payload).length > 0) {
-      if (typeof payload.expiry === "string") {
-        // Deserialize origin trial expiration dates.
-        payload.expiry = new Date(payload.expiry);
-      }
-      args.push(payload);
+      const logPayload =
+        typeof payload.expiry === "string" ? { ...payload, expiry: new Date(payload.expiry) } : payload;
+      args.push(logPayload);
     }
 
     if (warnings?.length) {

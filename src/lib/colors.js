@@ -20,7 +20,7 @@ export function generateSwatches(hue) {
     `oklch(80% .2 ${hue})`,
     `oklch(90% .1 ${hue})`,
     `oklch(99% .05 ${hue})`,
-    "#ccc",
+    "#cccccc",
   ];
 }
 

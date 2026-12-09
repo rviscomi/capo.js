@@ -48,8 +48,8 @@ export function validateContentType(element, adapter) {
           const childHttpEquiv = adapter.getAttribute(child, "http-equiv");
           return childHttpEquiv?.toLowerCase() === "content-type";
         });
-        const encodingDeclaration = charsetElements.find((/** @type {any} */ el) => el !== element);
-        if (encodingDeclaration) {
+        if (charsetElements.length > 1 && charsetElements[0] !== element) {
+          const encodingDeclaration = charsetElements[0];
           payload = payload ?? {};
           payload.encodingDeclaration = encodingDeclaration;
           warnings.push(
@@ -75,7 +75,7 @@ export function validateContentType(element, adapter) {
   if (isCharset) {
     charset = adapter.getAttribute(element, "charset");
   } else {
-    const charsetPattern = /text\/html;\s*charset=(.*)/i;
+    const charsetPattern = /text\/html;\s*charset=["']?([^;"'\s]+)/i;
     charset = adapter.getAttribute(element, "content")?.match(charsetPattern)?.[1]?.trim();
   }
 

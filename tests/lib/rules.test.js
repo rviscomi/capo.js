@@ -519,4 +519,48 @@ describe("rules.js", () => {
       assert.strictEqual(weights[0].element.tagName.toLowerCase(), "meta");
     });
   });
+
+  describe("HTML spec edge cases", () => {
+    it("should tokenize space-separated link rel values", () => {
+      assert.strictEqual(
+        getWeight(createElement('<link rel="preconnect dns-prefetch" href="https://example.com">'), adapter),
+        ElementWeights.PRECONNECT,
+      );
+      assert.strictEqual(
+        getWeight(createElement('<link rel="preload " href="/a.js" as="script">'), adapter),
+        ElementWeights.PRELOAD,
+      );
+      assert.strictEqual(
+        getWeight(createElement('<link rel="alternate stylesheet" href="/alt.css">'), adapter),
+        ElementWeights.OTHER,
+      );
+    });
+
+    it("should classify inline module scripts and non-JS data scripts accurately", () => {
+      assert.strictEqual(
+        getWeight(createElement('<script type="module">console.log(1)</script>'), adapter),
+        ElementWeights.DEFER_SCRIPT,
+      );
+      assert.strictEqual(
+        getWeight(createElement('<script type="module" async>console.log(1)</script>'), adapter),
+        ElementWeights.ASYNC_SCRIPT,
+      );
+      assert.strictEqual(
+        getWeight(createElement('<script type="text/template"><div>hi</div></script>'), adapter),
+        ElementWeights.OTHER,
+      );
+      assert.strictEqual(
+        getWeight(createElement('<script src="x" type="text/plain" async></script>'), adapter),
+        ElementWeights.OTHER,
+      );
+      assert.strictEqual(isDeferScript(createElement('<script src="a.js" async defer></script>'), adapter), false);
+    });
+
+    it("should detect case-insensitive @IMPORT in style tags", () => {
+      assert.strictEqual(
+        getWeight(createElement('<style>@IMPORT url("a.css");</style>'), adapter),
+        ElementWeights.IMPORT_STYLES,
+      );
+    });
+  });
 });
