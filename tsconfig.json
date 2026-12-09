@@ -13,11 +13,17 @@
     "checkJs": true,
     "paths": {
       "@rviscomi/capo.js": ["./src/index.js"],
-      "@rviscomi/capo.js/*": ["./src/*"]
+      "@rviscomi/capo.js/adapters": ["./src/adapters/index.js"],
+      "@rviscomi/capo.js/adapters/browser": ["./src/adapters/browser.js"],
+      "@rviscomi/capo.js/adapters/test-suite": ["./src/adapters/test-suite.js"],
+      "@rviscomi/capo.js/rules": ["./src/lib/rules.js"],
+      "@rviscomi/capo.js/validation": ["./src/lib/validation.js"],
+      "@rviscomi/capo.js/lib/io": ["./src/lib/io.js"],
+      "@rviscomi/capo.js/lib/options": ["./src/lib/options.js"]
     },
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["node"]
   },
   "include": ["src/**/*.js"],
-  "exclude": ["src/extension/**", "src/web/**", "node_modules", "dist", "tests", "docs", "worker.js"]
+  "exclude": ["src/extension/**", "src/web/**", "src/worker/**", "node_modules", "dist", "tests", "docs"]
 }

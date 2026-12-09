@@ -6,10 +6,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 
 describe("Package Exports", () => {
-  it("should export core analyzer functions", async () => {
-    const capo = await import("../src/index.js");
+  it("should export core analyzer functions via package entry", async () => {
+    const capo = await import("@rviscomi/capo.js");
 
     assert.ok(capo.analyzeHead, "Should export analyzeHead");
     assert.ok(capo.analyzeHeadWithOrdering, "Should export analyzeHeadWithOrdering");
@@ -18,7 +19,7 @@ describe("Package Exports", () => {
   });
 
   it("should export rules API", async () => {
-    const capo = await import("../src/index.js");
+    const capo = await import("@rviscomi/capo.js");
 
     assert.ok(capo.ElementWeights, "Should export ElementWeights");
     assert.ok(capo.getWeight, "Should export getWeight");
@@ -30,7 +31,7 @@ describe("Package Exports", () => {
   });
 
   it("should export validation API", async () => {
-    const capo = await import("../src/index.js");
+    const capo = await import("@rviscomi/capo.js");
 
     assert.ok(capo.VALID_HEAD_ELEMENTS, "Should export VALID_HEAD_ELEMENTS");
     assert.ok(capo.isValidElement, "Should export isValidElement");
@@ -40,7 +41,7 @@ describe("Package Exports", () => {
   });
 
   it("should export adapters", async () => {
-    const capo = await import("../src/index.js");
+    const capo = await import("@rviscomi/capo.js");
 
     assert.ok(capo.BrowserAdapter, "Should export BrowserAdapter");
     assert.ok(capo.AdapterInterface, "Should export AdapterInterface");
@@ -48,28 +49,63 @@ describe("Package Exports", () => {
   });
 
   it("should work with named imports", async () => {
-    const { analyzeHead, BrowserAdapter } = await import("../src/index.js");
+    const { analyzeHead, BrowserAdapter } = await import("@rviscomi/capo.js");
 
     assert.strictEqual(typeof analyzeHead, "function");
     assert.strictEqual(typeof BrowserAdapter, "function");
   });
 
-  it("should support subpath exports - core", async () => {
-    const core = await import("../src/analyzer.js");
-
-    assert.ok(core.analyzeHead, "Core export should work");
+  it("should resolve every ESM subpath declared in package.json exports", async () => {
+    const pkg = JSON.parse(await fs.promises.readFile(new URL("../package.json", import.meta.url), "utf8"));
+    for (const subpath of Object.keys(pkg.exports)) {
+      const specifier = subpath === "." ? pkg.name : `${pkg.name}${subpath.slice(1)}`;
+      const mod = await import(specifier);
+      assert.ok(Object.keys(mod).length > 0, `Expected exports from ${specifier}`);
+    }
   });
 
-  it("should support subpath exports - adapters", async () => {
-    const adapters = await import("../src/adapters/index.js");
+  it("should resolve every CJS subpath with shared class identity when dist/cjs is built", async (t) => {
+    const cjsDir = new URL("../dist/cjs/index.js", import.meta.url);
+    if (!fs.existsSync(cjsDir)) {
+      t.skip("dist/cjs not built");
+      return;
+    }
 
-    assert.ok(adapters.BrowserAdapter, "Adapters export should work");
+    const pkg = JSON.parse(await fs.promises.readFile(new URL("../package.json", import.meta.url), "utf8"));
+    const req = createRequire(import.meta.url);
+
+    for (const [subpath, cond] of Object.entries(pkg.exports)) {
+      const specifier = subpath === "." ? pkg.name : `${pkg.name}${subpath.slice(1)}`;
+      const mod = req(specifier);
+      assert.ok(Object.keys(mod).length > 0, `Expected CJS exports from ${specifier}`);
+      assert.ok(
+        fs.existsSync(new URL(`../${cond.require.types}`, import.meta.url)),
+        `Missing CJS types for ${subpath}`,
+      );
+      if (fs.existsSync(new URL("../dist/types/index.d.ts", import.meta.url))) {
+        assert.ok(
+          fs.existsSync(new URL(`../${cond.import.types}`, import.meta.url)),
+          `Missing ESM types for ${subpath}`,
+        );
+      }
+    }
+
+    const root = req("@rviscomi/capo.js");
+    const browser = req("@rviscomi/capo.js/adapters/browser");
+    assert.strictEqual(root.BrowserAdapter, browser.BrowserAdapter, "CJS subpaths must share BrowserAdapter class");
+    assert.ok(
+      new browser.BrowserAdapter() instanceof root.AdapterInterface,
+      "BrowserAdapter instance must satisfy instanceof AdapterInterface across CJS subpaths",
+    );
   });
 
-  it("should exclude extension builds and archives from package files", async () => {
+  it("should exclude extension, web, worker, and archive files from npm package files", async () => {
     const pkg = JSON.parse(await fs.promises.readFile(new URL("../package.json", import.meta.url), "utf8"));
     assert.ok(pkg.files.includes("!dist/*.zip"), "Should exclude dist/*.zip");
     assert.ok(pkg.files.includes("!dist/chrome"), "Should exclude dist/chrome");
     assert.ok(pkg.files.includes("!dist/firefox"), "Should exclude dist/firefox");
+    assert.ok(pkg.files.includes("!src/extension"), "Should exclude src/extension");
+    assert.ok(pkg.files.includes("!src/web"), "Should exclude src/web");
+    assert.ok(pkg.files.includes("!src/worker"), "Should exclude src/worker");
   });
 });

@@ -233,6 +233,32 @@ describe("BrowserAdapter", () => {
     });
   });
 
+  describe("getParent and getSiblings", () => {
+    it("should return parent element for child nodes and null for root/null", () => {
+      setup();
+      const dom = new JSDOM(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>T</title></head></html>`);
+      const head = dom.window.document.head;
+      const meta = head.querySelector("meta");
+      assert.equal(adapter.getParent(meta), head);
+      assert.equal(adapter.getParent(dom.window.document.documentElement), null);
+      assert.equal(adapter.getParent(null), null);
+    });
+
+    it("should return sibling elements excluding the node itself", () => {
+      setup();
+      const dom = new JSDOM(
+        `<!DOCTYPE html><html><head><meta charset="utf-8"><title>T</title><link rel="stylesheet" href="/a.css"></head></html>`,
+      );
+      const head = dom.window.document.head;
+      const title = head.querySelector("title");
+      const siblings = adapter.getSiblings(title);
+      assert.equal(siblings.length, 2);
+      assert.equal(adapter.getTagName(siblings[0]), "meta");
+      assert.equal(adapter.getTagName(siblings[1]), "link");
+      assert.deepEqual(adapter.getSiblings(null), []);
+    });
+  });
+
   describe("getLocation", () => {
     it("should return null (not available in browser DOM)", () => {
       setup();
