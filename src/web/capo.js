@@ -15,10 +15,12 @@ const FORCED_OPTIONS = {
  *
  * @param {string} input HTML string
  * @param {any} output Mock console implementation
- * @param {import("../lib/options.js").OptionsInit & { pageOrigin?: string | null }} [userOptions={}] Capo options
+ * @param {import("../lib/options.js").OptionsInit & { pageOrigin?: string | null, pageUrl?: string | null, headers?: import("../lib/headers.js").HeadersInput | null }} [userOptions={}] Capo options
  */
 export function run(input, output, userOptions = {}) {
   const pageOrigin = userOptions.pageOrigin || null;
+  const pageUrl = userOptions.pageUrl || pageOrigin;
+  const headers = userOptions.headers || null;
   userOptions = Object.assign({}, userOptions, FORCED_OPTIONS);
 
   const options = new Options(userOptions);
@@ -27,7 +29,14 @@ export function run(input, output, userOptions = {}) {
 
   const headElement = io.getHead();
   const adapter = new BrowserAdapter();
-  const result = analyzeHead(headElement, adapter, { pageOrigin });
+  const result = analyzeHead(headElement, adapter, {
+    includeValidation: options.isValidationEnabled(),
+    includeCustomValidations: options.isValidationEnabled(),
+    includeHeaderValidations: options.isValidationEnabled(),
+    pageOrigin,
+    pageUrl,
+    headers,
+  });
 
   io.logAnalysis(result);
 }

@@ -73,6 +73,8 @@ export class IO {
     this.isStaticHead = false;
     /** @type {any} */
     this.head = null;
+    /** @type {Headers | null} */
+    this.headers = null;
   }
 
   /**
@@ -179,6 +181,7 @@ export class IO {
     }
 
     if (!this.isStaticHead) {
+      this.headers = null;
       this.console.warn(
         `${this.options.loggingPrefix}Unable to parse the static (server-rendered) <head>. Falling back to document.head`,
         this.head,
@@ -191,7 +194,12 @@ export class IO {
    */
   async getStaticHTML() {
     const url = this.document?.location.href || "";
-    const response = await fetch(url);
+    this.headers = null;
+    const response = await fetch(url, {
+      headers: {
+        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      },
+    });
     if (response.ok === false) {
       await response.body?.cancel?.();
       return "";
@@ -204,7 +212,71 @@ export class IO {
         return "";
       }
     }
+    if (this._shouldCaptureResponseHeaders(url, response)) {
+      this.headers = response.headers;
+    }
     return await response.text();
+  }
+
+  /**
+   * Determine whether response.headers from a static re-fetch can be trusted for HTTP header validation.
+   * Rejects non-HTTP schemes, Service Worker-controlled documents, CORS-filtered responses,
+   * and redirects to a different URL.
+   *
+   * @param {string} requestUrl
+   * @param {Response} response
+   * @returns {boolean}
+   * @private
+   */
+  _shouldCaptureResponseHeaders(requestUrl, response) {
+    if (!response || !response.headers) {
+      return false;
+    }
+    if (response.ok === false) {
+      return false;
+    }
+    if (response.type === "cors" || response.type === "opaque" || response.type === "error") {
+      return false;
+    }
+    const win = this.document?.defaultView;
+    const nav = win?.navigator ?? (typeof navigator !== "undefined" ? navigator : null);
+    if (nav?.serviceWorker?.controller) {
+      return false;
+    }
+    const perf = win?.performance ?? (typeof performance !== "undefined" ? performance : null);
+    if (typeof perf?.getEntriesByType === "function") {
+      const entries = /** @type {Array<{ name?: string, workerStart?: number }>} */ (perf.getEntriesByType("resource"));
+      for (let i = entries.length - 1; i >= 0; i--) {
+        const entry = entries[i];
+        if (entry?.name === requestUrl) {
+          if (typeof entry.workerStart === "number" && entry.workerStart > 0) {
+            return false;
+          }
+          break;
+        }
+      }
+    }
+    if (!response.url) {
+      return false;
+    }
+    try {
+      const req = new URL(requestUrl);
+      if (req.protocol !== "http:" && req.protocol !== "https:") {
+        return false;
+      }
+      if (response.redirected) {
+        return false;
+      }
+      const res = new URL(response.url);
+      req.hash = "";
+      res.hash = "";
+      if (req.href !== res.href) {
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -348,6 +420,7 @@ export class IO {
     });
 
     this.logValidationWarnings(result.validationWarnings);
+    this.logHeaderValidations(result.headerValidations || []);
 
     // Log custom validations (e.g. origin trials) at the top level
     result.customValidations.forEach((v) => {
@@ -446,8 +519,41 @@ export class IO {
 
     warnings.forEach(({ warning, elements = [], element }) => {
       elements = elements.map(this.getLoggableElement.bind(this));
-      this.console.warn(`${this.options.loggingPrefix}${warning}`, ...elements, element || "");
+      const loggableElement = element ? this.getLoggableElement(element) : "";
+      this.console.warn(`${this.options.loggingPrefix}${warning}`, ...elements, loggableElement);
     });
+  }
+
+  /**
+   * Log HTTP response header validation findings in a collapsed console group.
+   * Passes the canonical header prefix (`"${header}:"`) as the first argument and
+   * `"${value}\n  ❌ ..."` as the second argument so untrusted `%` sequences in header
+   * values are never interpreted as DevTools printf/CSS format specifiers and standalone
+   * numeric values (e.g. `"5"`) are never styled as weight badges by VirtualConsole.
+   *
+   * @param {Array<import('../lib/validations/http-headers.js').HeaderValidation>} headerValidations
+   */
+  logHeaderValidations(headerValidations) {
+    if (!this.options.isValidationEnabled() || !headerValidations || headerValidations.length === 0) {
+      return;
+    }
+
+    const totalWarnings = headerValidations.reduce((sum, item) => sum + item.warnings.length, 0);
+    this.console.groupCollapsed(
+      `${this.options.loggingPrefix}HTTP response headers (${totalWarnings} ${totalWarnings === 1 ? "warning" : "warnings"})`,
+    );
+    headerValidations.forEach(({ header, value, warnings, payload }) => {
+      const warningText = "\n" + warnings.map((warning) => `  ❌ ${warning}`).join("\n");
+      const body = `${value}${warningText}`;
+      if (payload && Object.keys(payload).length > 0) {
+        const logPayload =
+          typeof payload.expiry === "string" ? { ...payload, expiry: new Date(payload.expiry) } : payload;
+        this.console.warn(`${header}:`, body, logPayload);
+      } else {
+        this.console.warn(`${header}:`, body);
+      }
+    });
+    this.console.groupEnd();
   }
 
   /**

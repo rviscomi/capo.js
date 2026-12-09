@@ -219,6 +219,53 @@ describe("extension/capo", () => {
       assert.ok(titleItem);
       assert.equal(titleItem.html, "Tiny");
     });
+
+    it("captures and sanitizes HTTP header validations in static mode and compacts them on quota fallback", async () => {
+      const dom = setupDomGlobals(
+        '<meta charset="utf-8"><link rel="preload" href="/a.js" as="script"><title>Hi</title>',
+      );
+      const longCsp = `default-src 'self'; unknown-directive ${"https://cdn.example.com ".repeat(30)}`;
+      g.fetch = async () => ({
+        ok: true,
+        url: "https://example.com/",
+        redirected: false,
+        type: "basic",
+        headers: new Headers({
+          "Content-Type": "text/html; charset=utf-8",
+          "Content-Security-Policy": longCsp,
+          Link: "</a.js>; rel=preload; as=style",
+        }),
+        text: async () =>
+          '<!doctype html><html><head><meta charset="utf-8"><link rel="preload" href="/a.js" as="script"><title>Hi</title></head></html>',
+      });
+
+      syncStore.options = { preferredAssessmentMode: "static", validation: true };
+      let setCalls = 0;
+      g.chrome.storage.local.set = async (/** @type {Record<string, any>} */ items) => {
+        setCalls++;
+        if (setCalls === 1) {
+          throw new Error("QuotaExceededError");
+        }
+        Object.assign(localStore, items);
+      };
+
+      g.__capoQueue = [{ type: "analyze", runId: "run-headers-compact" }];
+      await capoExt.init();
+
+      assert.equal(localStore.data.runId, "run-headers-compact");
+      assert.ok(Array.isArray(localStore.data.headerValidations));
+      assert.equal(localStore.data.headerValidations.length, 1);
+      assert.ok(localStore.data.headerValidations[0].value.length <= 259);
+      assert.equal(localStore.data.headerValidations[0].payload, undefined);
+
+      const preloadItem = localStore.data.actual.find((/** @type {any} */ item) => item.selector.startsWith("LINK"));
+      assert.ok(preloadItem);
+      assert.equal(preloadItem.isValid, false);
+      assert.equal(preloadItem.customValidations.payload, undefined);
+      assert.ok(
+        preloadItem.customValidations.warnings.some((/** @type {string} */ w) => w.includes("Duplicate preload")),
+      );
+    });
   });
 
   describe("init", () => {

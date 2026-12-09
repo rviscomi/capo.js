@@ -1,4 +1,5 @@
 import { getRelTokens, VALID_PRELOAD_AS_DESTINATIONS, VALID_MODULEPRELOAD_AS_DESTINATIONS } from "../rules.js";
+import { UNSUPPORTED_PRELOAD_AS } from "./preload.js";
 
 /**
  * @typedef {import('../../adapters/adapter.js').AdapterInterface} AdapterInterface
@@ -128,6 +129,8 @@ export function validateLink(element, adapter, parentElement = null, pageOrigin 
       warnings.push('A <link rel="preload"> element must have an as attribute.');
     } else if (!asLower || !VALID_PRELOAD_AS_DESTINATIONS.has(asLower)) {
       warnings.push(`The as="${rawAs}" attribute on <link rel="preload"> is not a valid destination.`);
+    } else if (UNSUPPORTED_PRELOAD_AS.has(asLower)) {
+      warnings.push(`Preloading as="${asLower}" is not supported by Chromium browsers and will be ignored.`);
     }
   }
   if (isModulePreload && hasAs) {

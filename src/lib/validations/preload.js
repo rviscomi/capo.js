@@ -6,6 +6,11 @@ import { getRelTokens, getScriptKind } from "../rules.js";
  */
 
 /**
+ * Valid Fetch destinations that Chromium does not support on `<link rel="preload">` / `Link: ...; rel=preload`.
+ */
+export const UNSUPPORTED_PRELOAD_AS = new Set(["document", "embed", "frame", "iframe", "object"]);
+
+/**
  * Normalize a `<link>` element's `crossorigin` attribute per WHATWG CORS settings attribute (§2.5.4).
  * @param {any} element
  * @param {AdapterInterface} adapter

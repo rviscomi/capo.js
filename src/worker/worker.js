@@ -800,12 +800,16 @@ async function handleRequest(request, env) {
   }
 
   const timeoutSignal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+  const wantJson = url.searchParams.get("format") === "json";
   let response;
   try {
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       response = await fetch(currentUrl.toString(), {
         redirect: "manual",
         signal: timeoutSignal,
+        headers: {
+          Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        },
       });
 
       if (response.status >= 300 && response.status < 400) {
@@ -859,6 +863,31 @@ async function handleRequest(request, env) {
   const { text, tooLarge } = bodyResult;
   if (tooLarge) {
     return new CorsResponse(origin, "Response body too large", { status: 413 });
+  }
+
+  if (wantJson) {
+    /** @type {Array<[string, string]>} */
+    const serializedHeaders = [];
+    for (const [name, value] of response.headers.entries()) {
+      const lower = name.toLowerCase();
+      if (lower === "set-cookie" || lower === "set-cookie2") {
+        continue;
+      }
+      serializedHeaders.push([name, value]);
+    }
+    return new CorsResponse(
+      origin,
+      JSON.stringify({
+        html: text ?? "",
+        headers: serializedHeaders,
+        url: currentUrl.toString(),
+      }),
+      {
+        headers: {
+          "Content-Type": "application/json;charset=utf-8",
+        },
+      },
+    );
   }
 
   return new CorsResponse(origin, text ?? "", {

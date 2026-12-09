@@ -11,9 +11,14 @@ In static mode, capo.js analyzes the server-rendered HTML of the page. This is a
 
 1.  capo.js fetches the current page's URL.
 2.  It parses the response body to extract the `<head>` element.
-3.  It analyzes the elements within this static `<head>`.
+3.  It captures the document's HTTP response headers (when same-origin, not Service Worker-controlled, and not redirected) for [HTTP response header validation](/capo.js/user/validation/#http-response-header-validation).
+4.  It analyzes the elements within this static `<head>` alongside those response headers.
 
-Static mode is ideal when you want to see how the page is delivered from the server, before any client-side JavaScript has modified the DOM. This is useful for identifying issues with the initial HTML structure.
+Static mode is ideal when you want to see how the page is delivered from the server, before any client-side JavaScript has modified the DOM. This is useful for identifying issues with the initial HTML structure and HTTP response headers.
+
+:::note
+Because HTTP headers in static mode come from a secondary `fetch()`, `103 Early Hints` (`1xx` interim responses) are not visible and headers are skipped if a Service Worker controls the page, if the re-fetch redirects, or if it falls back to dynamic mode.
+:::
 
 Static mode is the default mode in the capo.js browser extension.
 
@@ -24,6 +29,6 @@ In dynamic mode, capo.js analyzes the current state of the DOM in the browser.
 1.  capo.js accesses the `document.head` element directly.
 2.  It analyzes the elements currently present in the `<head>`.
 
-Dynamic mode is useful when you want to see the final state of the `<head>` after client-side scripts have run. This can help identify elements added or modified dynamically, which might affect performance or behavior.
+Dynamic mode is useful when you want to see the final state of the `<head>` after client-side scripts have run. This can help identify elements added or modified dynamically, which might affect performance or behavior. Because browser DOM APIs do not expose the page's navigation response headers, HTTP response header validation is skipped in dynamic mode.
 
 Dynamic mode is the default mode when using the npm package, and can be enabled in the extension options.

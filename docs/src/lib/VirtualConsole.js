@@ -248,10 +248,23 @@ export function linkifyURLs(str) {
   return str.replace(/(https?:\/\/[^\s<"']+)/g, (match) => {
     let url = match;
     let trailing = "";
-    const puncMatch = url.match(/[.,;)\]]+$/);
-    if (puncMatch) {
-      trailing = puncMatch[0];
-      url = url.slice(0, -trailing.length);
+    while (true) {
+      const entityMatch = url.match(/(?:&gt;|&lt;|&quot;|&#039;)$/i);
+      if (entityMatch) {
+        trailing = entityMatch[0] + trailing;
+        url = url.slice(0, -entityMatch[0].length);
+        continue;
+      }
+      const puncMatch = url.match(/(?:[.,)\]]|(?<!&(?:[a-z0-9]+|#\d+|#x[0-9a-f]+));)+$/i);
+      if (puncMatch) {
+        trailing = puncMatch[0] + trailing;
+        url = url.slice(0, -puncMatch[0].length);
+        continue;
+      }
+      break;
+    }
+    if (!url || /^https?:\/\/$/i.test(url)) {
+      return match;
     }
     const safeHref = url
       .replace(/"/g, "%22")

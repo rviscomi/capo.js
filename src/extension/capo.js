@@ -59,7 +59,7 @@ const HTML_CONTENT_TYPES = new Set(["text/html", "application/xhtml+xml"]);
  * @param {IO} io
  * @param {Options} options
  * @param {string | undefined} runId
- * @returns {Promise<{ runId?: string, error?: string, actual: Array<{ weight: number, color: string, selector: string, html: string, isValid: boolean, customValidations: any }> }>}
+ * @returns {Promise<{ runId?: string, error?: string, actual: Array<{ weight: number, color: string, selector: string, html: string, isValid: boolean, customValidations: any }>, headerValidations?: Array<{ ruleId: string, header: string, value: string, warnings: string[], payload?: any }> }>}
  */
 export async function run(io, options, runId) {
   const doc = io.document ?? (typeof document !== "undefined" ? document : null);
@@ -83,9 +83,14 @@ export async function run(io, options, runId) {
 
   const adapter = new BrowserAdapter();
   const validationEnabled = options.isValidationEnabled();
+  const docUrl = doc?.location?.href;
   const result = analyzeHead(headElement, adapter, {
     includeValidation: validationEnabled,
     includeCustomValidations: validationEnabled,
+    includeHeaderValidations: validationEnabled,
+    pageOrigin: docUrl,
+    pageUrl: docUrl,
+    headers: io.isStaticHead ? io.headers : undefined,
   });
 
   const headWeights = io.logAnalysis(result);
@@ -103,6 +108,13 @@ export async function run(io, options, runId) {
         customValidations: sanitizeForStorage(customValidations, io),
       };
     }),
+    headerValidations: (result.headerValidations || []).map((item) => ({
+      ruleId: item.ruleId,
+      header: item.header,
+      value: item.value,
+      warnings: item.warnings,
+      ...(item.payload !== undefined ? { payload: sanitizeForStorage(item.payload, io) } : {}),
+    })),
   };
 }
 
@@ -157,10 +169,31 @@ async function handleAnalyzeTask(io, options, runId) {
   try {
     await chrome.storage.local.set({ data });
   } catch {
-    // Fall back to storing without element innerHTML if storage quota is exceeded
+    // Fall back to storing without element innerHTML or bulky payloads/strings if storage quota is exceeded
+    const truncateStr = (/** @type {string} */ s) => (s.length > 256 ? `${s.slice(0, 256)}...` : s);
     const compactData = {
       ...data,
-      actual: data.actual.map((item) => ({ ...item, html: "" })),
+      actual: data.actual.map((item) => ({
+        ...item,
+        html: "",
+        customValidations: item.customValidations?.warnings
+          ? {
+              ...(item.customValidations.ruleId ? { ruleId: item.customValidations.ruleId } : {}),
+              ...(item.customValidations.ruleIds ? { ruleIds: item.customValidations.ruleIds } : {}),
+              warnings: item.customValidations.warnings.map(truncateStr),
+            }
+          : {},
+      })),
+      ...(data.headerValidations
+        ? {
+            headerValidations: data.headerValidations.map(({ ruleId, header, value, warnings }) => ({
+              ruleId,
+              header,
+              value: truncateStr(value),
+              warnings: warnings.map(truncateStr),
+            })),
+          }
+        : {}),
     };
     try {
       await chrome.storage.local.set({ data: compactData });

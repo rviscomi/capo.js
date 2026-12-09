@@ -157,4 +157,12 @@ describe("VirtualConsole", () => {
     expect(output).toContain('<span class="tag">meta</span>');
     expect(output).toContain("trailing details");
   });
+
+  it("should linkify RFC 8288 angle-bracketed URLs without corrupting &gt; entities", () => {
+    const output = virtualConsole.renderLog("Link:", "<https://example.com/app.js>; rel=preload\n  ❌ missing as");
+    expect(output).toContain(
+      '&lt;<a href="https://example.com/app.js" target="_blank" rel="noopener noreferrer" class="vc-link">https://example.com/app.js</a>&gt;; rel=preload',
+    );
+    expect(output).not.toContain('href="https://example.com/app.js&gt"');
+  });
 });

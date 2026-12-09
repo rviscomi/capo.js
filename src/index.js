@@ -18,6 +18,11 @@ export { analyzeHead, analyzeHeadWithOrdering, checkOrdering, getWeightCategory 
  * @typedef {import('./analyzer.js').OrderingViolation} OrderingViolation
  * @typedef {import('./analyzer.js').AnalysisResultWithOrdering} AnalysisResultWithOrdering
  * @typedef {import('./analyzer.js').AnalyzeHeadOptions} AnalyzeHeadOptions
+ * @typedef {import('./lib/headers.js').HeadersInput} HeadersInput
+ * @typedef {import('./lib/headers.js').NormalizedHeaders} NormalizedHeaders
+ * @typedef {import('./lib/validations/http-headers.js').HeaderValidation} HeaderValidation
+ * @typedef {import('./lib/validations/http-headers.js').ValidateHeadersOptions} ValidateHeadersOptions
+ * @typedef {import('./lib/validations/http-headers.js').ValidateHeadersResult} ValidateHeadersResult
  */
 
 // Rules API
@@ -49,6 +54,8 @@ export {
   getValidationWarnings,
   getCustomValidations,
 } from "./lib/validation.js";
+export { normalizeHeaders } from "./lib/headers.js";
+export { validateHeaders } from "./lib/validations/http-headers.js";
 
 // Adapters
 export { BrowserAdapter } from "./adapters/browser.js";
