@@ -23,7 +23,7 @@ async function init() {
     }
   });
 
-  await chrome.storage.local.remove("data");
+  await chrome.storage.local.remove(["data", "click"]);
 
   await chrome.scripting.executeScript({
     target: await getCurrentTab(),
@@ -91,9 +91,10 @@ function getCapoHeadElement({ weight, color, selector, html, isValid, customVali
  * @param {MouseEvent} event
  */
 async function handleCapoClick(event) {
-  const target = /** @type {HTMLElement} */ (event.target);
-  if (!target || !target.dataset) return;
+  const target = event.target instanceof Element ? event.target.closest(".capo-head-element") : null;
+  if (!(target instanceof HTMLElement)) return;
   const { weight, selector, html } = target.dataset;
+  if (!selector) return;
   const customValidations = JSON.parse(target.dataset.customValidations || "{}");
   const isValid = !target.classList.contains("invalid");
 
@@ -106,8 +107,13 @@ async function handleCapoClick(event) {
       customValidations,
     }),
   });
-  await chrome.scripting.executeScript({
-    target: await getCurrentTab(),
-    files: ["capo.js"],
-  });
+  try {
+    await chrome.scripting.executeScript({
+      target: await getCurrentTab(),
+      files: ["capo.js"],
+    });
+  } catch (err) {
+    await chrome.storage.local.remove("click");
+    console.error("Failed to execute click handler script:", err);
+  }
 }

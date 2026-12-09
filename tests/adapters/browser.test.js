@@ -231,6 +231,70 @@ describe("BrowserAdapter", () => {
       setup();
       assert.deepEqual(adapter.getChildren(null), []);
     });
+
+    it("should return existing child elements for noscript without reparsing", () => {
+      setup();
+      const dom = new JSDOM(
+        `<!DOCTYPE html><html><head><noscript><link rel="stylesheet" href="/a.css"></noscript></head><body></body></html>`,
+      );
+      const noscript = dom.window.document.head.querySelector("noscript");
+      assert.ok(noscript);
+      const children = adapter.getChildren(noscript);
+
+      assert.equal(children.length, 1);
+      assert.ok(noscript.firstElementChild);
+      assert.equal(children[0], noscript.firstElementChild);
+      assert.equal(children[0].parentElement, noscript);
+    });
+
+    it("should parse raw text noscript content in an inert document", () => {
+      setup();
+      // Enable scripting in JSDOM so the HTML parser treats <noscript> as rawtext, matching live browsers
+      const dom = new JSDOM(
+        `<!DOCTYPE html><html><head><noscript><link rel="stylesheet" href="/a.css"><img src="x" onerror="window.__xss=true"></noscript></head><body></body></html>`,
+        { runScripts: "dangerously" },
+      );
+      const doc = dom.window.document;
+      const noscript = doc.head.querySelector("noscript");
+      assert.ok(noscript);
+      assert.equal(noscript.children.length, 0, "Scripting-enabled DOM stores <noscript> content as raw text");
+
+      let createdOnLiveDoc = false;
+      const origCreateElement = doc.createElement.bind(doc);
+      doc.createElement = /** @type {typeof doc.createElement} */ (
+        (/** @type {string} */ tagName, /** @type {any} */ options) => {
+          createdOnLiveDoc = true;
+          return origCreateElement(tagName, options);
+        }
+      );
+
+      const children = adapter.getChildren(noscript);
+
+      assert.equal(createdOnLiveDoc, false, "Should not create elements on the live ownerDocument");
+      assert.equal(dom.window.__xss, undefined, "Inert document must not execute inline event handlers");
+      assert.equal(children.length, 2);
+      assert.equal(adapter.getTagName(children[0]), "link");
+      assert.equal(adapter.getTagName(children[1]), "img");
+      assert.notEqual(children[0].ownerDocument, doc, "Parsed elements must belong to an inert document");
+      assert.equal(children[0].ownerDocument.defaultView, null, "Inert document must have no browsing context");
+
+      // Repeated calls return stable cached references
+      const secondCall = adapter.getChildren(noscript);
+      assert.equal(secondCall[0], children[0]);
+      assert.equal(secondCall[1], children[1]);
+    });
+
+    it("should not double-decode escaped HTML entities inside noscript parsed via DOMParser", () => {
+      setup();
+      const dom = new JSDOM(`<!DOCTYPE html><html><head></head><body></body></html>`);
+      const parsed = new dom.window.DOMParser().parseFromString(
+        `<static-head><noscript>&lt;img src="x"&gt;</noscript></static-head>`,
+        "text/html",
+      );
+      const noscript = parsed.querySelector("noscript");
+      assert.ok(noscript);
+      assert.deepEqual(adapter.getChildren(noscript), []);
+    });
   });
 
   describe("getLocation", () => {

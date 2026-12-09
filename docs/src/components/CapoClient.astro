@@ -61,6 +61,12 @@ import VirtualConsole from "./VirtualConsole.astro";
       syncHighlight();
     }
 
+    try {
+      localStorage.removeItem("capo_github_token");
+    } catch {
+      // Ignore storage access errors in restricted browsing modes
+    }
+
     await handleOAuthCallback();
     const loadedGist = await initGist();
     if (!loadedGist) {
@@ -169,14 +175,28 @@ import VirtualConsole from "./VirtualConsole.astro";
   async function handleOAuthCallback() {
     const thisUrl = new URL(location.href);
     const code = thisUrl.searchParams.get("code");
+    const state = thisUrl.searchParams.get("state");
     if (!code) {
       return;
     }
 
     try {
+      const expectedState = sessionStorage.getItem("capo_oauth_state");
+      sessionStorage.removeItem("capo_oauth_state");
+
+      if (!state || !expectedState || state !== expectedState) {
+        showNotification("GitHub authentication failed: invalid OAuth state.", true);
+        return;
+      }
+
       const redirectUri = window.location.origin + window.location.pathname;
       const token = await exchangeCodeForToken(code, redirectUri, GITHUB_CLIENT_ID, WORKER_AUTH_ENDPOINT);
-      localStorage.setItem("capo_github_token", token);
+      sessionStorage.setItem("capo_github_token", token);
+      try {
+        localStorage.removeItem("capo_github_token");
+      } catch {
+        // Ignore localStorage errors
+      }
       showNotification("GitHub authentication successful!");
 
       const pendingShare = sessionStorage.getItem("capo_pending_share");
@@ -213,6 +233,7 @@ import VirtualConsole from "./VirtualConsole.astro";
       showNotification(`GitHub authentication failed: ${e.message}`, true);
     } finally {
       thisUrl.searchParams.delete("code");
+      thisUrl.searchParams.delete("state");
       history.replaceState(null, "", thisUrl);
     }
   }
@@ -258,8 +279,23 @@ import VirtualConsole from "./VirtualConsole.astro";
       return;
     }
 
-    const token = localStorage.getItem("capo_github_token");
+    let token: string | null = null;
+    try {
+      token = sessionStorage.getItem("capo_github_token");
+    } catch {
+      token = null;
+    }
     if (!token) {
+      // Save OAuth CSRF state first so large pending HTML cannot exhaust sessionStorage quota
+      const state = crypto.randomUUID();
+      try {
+        sessionStorage.setItem("capo_oauth_state", state);
+      } catch (e) {
+        console.error("Failed to save OAuth state", e);
+        showNotification("Unable to start GitHub login: session storage is unavailable.", true);
+        return;
+      }
+
       try {
         sessionStorage.setItem(
           "capo_pending_share",
@@ -275,9 +311,9 @@ import VirtualConsole from "./VirtualConsole.astro";
         console.warn("Failed to save pending share state", e);
       }
 
-      // Redirect to GitHub OAuth flow
+      // Redirect to GitHub OAuth flow with CSRF state token
       const redirectUri = window.location.origin + window.location.pathname;
-      const authUrl = `https://github.com/login/oauth/authorize?client_id=${GITHUB_CLIENT_ID}&scope=gist&redirect_uri=${encodeURIComponent(redirectUri)}`;
+      const authUrl = `https://github.com/login/oauth/authorize?client_id=${GITHUB_CLIENT_ID}&scope=gist&redirect_uri=${encodeURIComponent(redirectUri)}&state=${encodeURIComponent(state)}`;
       window.location.href = authUrl;
       return;
     }
@@ -316,7 +352,16 @@ import VirtualConsole from "./VirtualConsole.astro";
     } catch (e: any) {
       if (e.name === "AbortError") return;
       if (e.message === "Unauthorized") {
-        localStorage.removeItem("capo_github_token");
+        try {
+          sessionStorage.removeItem("capo_github_token");
+        } catch {
+          // Ignore sessionStorage errors
+        }
+        try {
+          localStorage.removeItem("capo_github_token");
+        } catch {
+          // Ignore localStorage errors
+        }
         // Retry share to trigger redirect
         handleShare(selectedTab);
         return;
@@ -396,10 +441,19 @@ import VirtualConsole from "./VirtualConsole.astro";
 
       const response = await fetch(proxy, { signal: activeFetchController?.signal });
 
-      if (response.status == 502) {
-        throw new Error(`502 Gateway Error. The URL ${targetUrl} cannot be fetched. (Possibly too many redirects)`);
+      if (response.status == 400) {
+        const reason = (await response.text()).trim();
+        throw new Error(reason || `Invalid or disallowed URL "${targetUrl}".`);
+      } else if (response.status == 403) {
+        throw new Error("Request forbidden by proxy origin policy.");
       } else if (response.status == 404) {
         throw new Error("Unable to fetch that URL. The page might not exist.");
+      } else if (response.status == 413) {
+        throw new Error(`The HTML response from ${targetUrl} exceeds the 2 MB size limit.`);
+      } else if (response.status == 415) {
+        throw new Error(`The URL ${targetUrl} did not return an HTML document.`);
+      } else if (response.status == 502) {
+        throw new Error(`502 Gateway Error. The URL ${targetUrl} cannot be fetched. (Possibly too many redirects)`);
       } else if (!response.ok) {
         throw new Error(
           "Unknown error fetching the URL. Please file an issue: https://github.com/rviscomi/capo.js/issues/",

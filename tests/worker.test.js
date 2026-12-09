@@ -28,8 +28,23 @@ test("Worker - OPTIONS preflight", async (t) => {
       },
     });
     const response = await worker.fetch(request, {});
+    assert.equal(response.status, 403);
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), null);
+    assert.ok(response.headers.get("Vary")?.includes("Origin"));
+  });
+
+  await t.test("allows preflight without Access-Control-Request-Headers", async () => {
+    const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com", {
+      method: "OPTIONS",
+      headers: {
+        Origin: "http://localhost:3000",
+        "Access-Control-Request-Method": "GET",
+      },
+    });
+    const response = await worker.fetch(request, {});
     assert.equal(response.status, 200);
-    assert.equal(response.headers.get("Access-Control-Allow-Origin"), "");
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), "http://localhost:3000");
+    assert.ok(response.headers.get("Vary")?.includes("Origin"));
   });
 
   await t.test("handles simple OPTIONS request", async () => {
@@ -162,25 +177,104 @@ test("Worker - /auth endpoint", async (t) => {
     }
   });
 
-  await t.test("handles upstream fetch error gracefully", async () => {
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = async () => {
-      throw new Error("Network error");
+  await t.test("rejects unknown client_id", async () => {
+    const env = {
+      DEV_GITHUB_CLIENT_ID: "dev_client_123",
+      DEV_GITHUB_CLIENT_SECRET: "dev_secret_456",
     };
+    const request = new Request("http://localhost/auth", {
+      method: "POST",
+      headers: {
+        Origin: "http://localhost:3000",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ code: "test_code", client_id: "attacker_client" }),
+    });
+    const response = await worker.fetch(request, env);
+    assert.equal(response.status, 400);
+    const data = await response.json();
+    assert.deepEqual(data, { error: "Invalid client_id" });
+  });
 
-    try {
+  await t.test("rejects disallowed or cross-origin redirect_uri", async () => {
+    const env = {
+      DEV_GITHUB_CLIENT_ID: "dev_client_123",
+      DEV_GITHUB_CLIENT_SECRET: "dev_secret_456",
+    };
+    for (const badRedirect of ["https://evil.example/callback", "https://rviscomi.github.io/capo.js/"]) {
       const request = new Request("http://localhost/auth", {
         method: "POST",
         headers: {
           Origin: "http://localhost:3000",
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ code: "test_code" }),
+        body: JSON.stringify({
+          code: "test_code",
+          client_id: "dev_client_123",
+          redirect_uri: badRedirect,
+        }),
       });
-      const response = await worker.fetch(request, {});
+      const response = await worker.fetch(request, env);
+      assert.equal(response.status, 400, `Expected 400 for redirect_uri ${badRedirect}`);
+      const data = await response.json();
+      assert.deepEqual(data, { error: "Invalid redirect_uri" });
+    }
+  });
+
+  await t.test("rejects /auth from non-app origins like dash.cloudflare.com", async () => {
+    const request = new Request("http://localhost/auth", {
+      method: "POST",
+      headers: {
+        Origin: "https://dash.cloudflare.com",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ code: "test_code", client_id: "dev_client_123" }),
+    });
+    const response = await worker.fetch(request, {
+      DEV_GITHUB_CLIENT_ID: "dev_client_123",
+      DEV_GITHUB_CLIENT_SECRET: "dev_secret_456",
+    });
+    assert.equal(response.status, 403);
+  });
+
+  await t.test("returns 400 for malformed JSON body", async () => {
+    const request = new Request("http://localhost/auth", {
+      method: "POST",
+      headers: {
+        Origin: "http://localhost:3000",
+        "Content-Type": "application/json",
+      },
+      body: "{not-json",
+    });
+    const response = await worker.fetch(request, {});
+    assert.equal(response.status, 400);
+    const data = await response.json();
+    assert.deepEqual(data, { error: "Invalid JSON body" });
+  });
+
+  await t.test("handles upstream fetch error gracefully without leaking internals", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => {
+      throw new Error("Sensitive upstream details");
+    };
+
+    try {
+      const env = {
+        DEV_GITHUB_CLIENT_ID: "dev_client_123",
+        DEV_GITHUB_CLIENT_SECRET: "dev_secret_456",
+      };
+      const request = new Request("http://localhost/auth", {
+        method: "POST",
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ code: "test_code", client_id: "dev_client_123" }),
+      });
+      const response = await worker.fetch(request, env);
       assert.equal(response.status, 500);
       const data = await response.json();
-      assert.equal(data.error, "Network error");
+      assert.equal(data.error, "Internal Server Error");
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -199,10 +293,287 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
     assert.equal(response.headers.get("Access-Control-Allow-Origin"), "http://localhost:3000");
   });
 
+  await t.test("rejects missing or disallowed origin with 403", async () => {
+    let fetchCalled = false;
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => {
+      fetchCalled = true;
+      return new Response("ok");
+    };
+
+    try {
+      const reqNoOrigin = new Request("http://localhost/?url=https%3A%2F%2Fexample.com");
+      const resNoOrigin = await worker.fetch(reqNoOrigin, {});
+      assert.equal(resNoOrigin.status, 403);
+      assert.equal(fetchCalled, false);
+
+      const reqBadOrigin = new Request("http://localhost/?url=https%3A%2F%2Fexample.com", {
+        headers: { Origin: "https://evil.example" },
+      });
+      const resBadOrigin = await worker.fetch(reqBadOrigin, {});
+      assert.equal(resBadOrigin.status, 403);
+      assert.equal(fetchCalled, false);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  await t.test("blocks private/loopback/non-http SSRF targets", async () => {
+    const blocked = [
+      "http://127.0.0.1/",
+      "http://169.254.169.254/latest/meta-data/",
+      "http://10.0.0.1/",
+      "http://198.18.0.1/",
+      "http://192.0.0.1/",
+      "http://[::1]/",
+      "http://[::127.0.0.1]/",
+      "http://[0:1::1]/",
+      "http://[100::1]/",
+      "http://[64:ff9b::169.254.169.254]/",
+      "http://[2001::1]/",
+      "http://[2001:2::1]/",
+      "http://[2001:db8::1]/",
+      "http://[2002:7f00:1::]/",
+      "http://[2002:a9fe:a9fe::]/",
+      "http://[ff02::1]/",
+      "http://[fec0::1]/",
+      "http://localhost:8080/",
+      "http://localhost./",
+      "http://metadata.google.internal./",
+      "file:///etc/passwd",
+      "https://user:pass@example.com/",
+    ];
+    for (const target of blocked) {
+      const request = new Request(`http://localhost/?url=${encodeURIComponent(target)}`, {
+        headers: { Origin: "http://localhost:3000" },
+      });
+      const response = await worker.fetch(request, {});
+      assert.equal(response.status, 400, `Expected 400 for ${target}`);
+    }
+  });
+
+  await t.test("rejects non-string redirect_uri on /auth", async () => {
+    const env = {
+      DEV_GITHUB_CLIENT_ID: "dev_client_123",
+      DEV_GITHUB_CLIENT_SECRET: "dev_secret_456",
+    };
+    const request = new Request("http://localhost/auth", {
+      method: "POST",
+      headers: {
+        Origin: "http://localhost:3000",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        code: "test_code",
+        client_id: "dev_client_123",
+        redirect_uri: ["http://localhost:3000"],
+      }),
+    });
+    const response = await worker.fetch(request, env);
+    assert.equal(response.status, 400);
+  });
+
+  await t.test("returns 502 when exceeding MAX_REDIRECTS", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => {
+      return new Response(null, {
+        status: 302,
+        headers: { Location: "https://example.com/loop" },
+      });
+    };
+
+    try {
+      const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com", {
+        headers: { Origin: "http://localhost:3000" },
+      });
+      const response = await worker.fetch(request, {});
+      assert.equal(response.status, 502);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  await t.test("rejects streaming bodies exceeding 2 MB without Content-Length", async () => {
+    const originalFetch = globalThis.fetch;
+    const chunk = new Uint8Array(1024 * 1024); // 1 MB
+    let sent = 0;
+    const stream = new ReadableStream({
+      pull(controller) {
+        if (sent < 3) {
+          controller.enqueue(chunk);
+          sent++;
+        } else {
+          controller.close();
+        }
+      },
+    });
+    globalThis.fetch = async () => {
+      return new Response(stream, {
+        status: 200,
+        headers: { "Content-Type": "text/html" },
+      });
+    };
+
+    try {
+      const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com", {
+        headers: { Origin: "http://localhost:3000" },
+      });
+      const response = await worker.fetch(request, {});
+      assert.equal(response.status, 413);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  await t.test("returns 502 with CORS headers on mid-stream body read error", async () => {
+    const originalFetch = globalThis.fetch;
+    const stream = new ReadableStream({
+      pull(controller) {
+        controller.error(new Error("Stream timeout"));
+      },
+    });
+    globalThis.fetch = async () => {
+      return new Response(stream, {
+        status: 200,
+        headers: { "Content-Type": "text/html" },
+      });
+    };
+
+    try {
+      const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com", {
+        headers: { Origin: "http://localhost:3000" },
+      });
+      const response = await worker.fetch(request, {});
+      assert.equal(response.status, 502);
+      assert.equal(response.headers.get("Access-Control-Allow-Origin"), "http://localhost:3000");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  await t.test("blocks redirects to disallowed targets", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => {
+      return new Response(null, {
+        status: 302,
+        headers: { Location: "http://169.254.169.254/latest/meta-data/" },
+      });
+    };
+
+    try {
+      const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com", {
+        headers: { Origin: "http://localhost:3000" },
+      });
+      const response = await worker.fetch(request, {});
+      assert.equal(response.status, 400);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  await t.test("allows public global unicast IPv6 targets", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => {
+      return new Response("<html><head></head></html>", {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      });
+    };
+
+    try {
+      const request = new Request(`http://localhost/?url=${encodeURIComponent("https://[2606:4700:4700::1111]/")}`, {
+        headers: { Origin: "http://localhost:3000" },
+      });
+      const response = await worker.fetch(request, {});
+      assert.equal(response.status, 200);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  await t.test("shares a single AbortSignal across redirect hops", async () => {
+    const originalFetch = globalThis.fetch;
+    /** @type {AbortSignal[]} */
+    const seenSignals = [];
+    let calls = 0;
+    globalThis.fetch = async (_targetUrl, init) => {
+      calls++;
+      if (init?.signal) seenSignals.push(init.signal);
+      if (calls === 1) {
+        return new Response(null, {
+          status: 302,
+          headers: { Location: "https://example.com/next" },
+        });
+      }
+      return new Response("<html></html>", {
+        status: 200,
+        headers: { "Content-Type": "text/html" },
+      });
+    };
+
+    try {
+      const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com", {
+        headers: { Origin: "http://localhost:3000" },
+      });
+      const response = await worker.fetch(request, {});
+      assert.equal(response.status, 200);
+      assert.equal(seenSignals.length, 2);
+      assert.equal(seenSignals[0], seenSignals[1]);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  await t.test("rejects non-HTML or missing content types with 415", async () => {
+    const originalFetch = globalThis.fetch;
+    for (const contentType of ["application/octet-stream", "text/html.evil", null]) {
+      globalThis.fetch = async () => {
+        const headers = new Headers();
+        if (contentType !== null) {
+          headers.set("Content-Type", contentType);
+        }
+        return new Response("payload", { status: 200, headers });
+      };
+
+      try {
+        const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com", {
+          headers: { Origin: "http://localhost:3000" },
+        });
+        const response = await worker.fetch(request, {});
+        assert.equal(response.status, 415, `Expected 415 for Content-Type: ${contentType}`);
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    }
+  });
+
+  await t.test("rejects oversized responses with 413", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => {
+      return new Response("<html></html>", {
+        status: 200,
+        headers: {
+          "Content-Type": "text/html",
+          "Content-Length": String(5 * 1024 * 1024),
+        },
+      });
+    };
+
+    try {
+      const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com", {
+        headers: { Origin: "http://localhost:3000" },
+      });
+      const response = await worker.fetch(request, {});
+      assert.equal(response.status, 413);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   await t.test("proxies successful target response", async () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = async (targetUrl) => {
-      assert.equal(targetUrl, "https://example.com");
+      assert.equal(targetUrl, "https://example.com/");
       return new Response("<html><head></head></html>", {
         status: 200,
         headers: { "Content-Type": "text/html" },
@@ -231,7 +602,9 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
     };
 
     try {
-      const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com");
+      const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com", {
+        headers: { Origin: "http://localhost:3000" },
+      });
       const response = await worker.fetch(request, {});
       assert.equal(response.status, 502);
       const text = await response.text();
@@ -248,7 +621,9 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
     };
 
     try {
-      const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com");
+      const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com", {
+        headers: { Origin: "http://localhost:3000" },
+      });
       const response = await worker.fetch(request, {});
       assert.equal(response.status, 404);
       const text = await response.text();
@@ -265,7 +640,9 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
     };
 
     try {
-      const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com");
+      const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com", {
+        headers: { Origin: "http://localhost:3000" },
+      });
       const response = await worker.fetch(request, {});
       assert.equal(response.status, 502);
       const text = await response.text();

@@ -23,6 +23,8 @@ import { AdapterInterface } from "./adapter.js";
  * const result = analyzeHead(head, adapter);
  */
 export class BrowserAdapter extends AdapterInterface {
+  /** @type {WeakMap<object, { content: string, children: any[] }>} */
+  #noscriptCache = new WeakMap();
   /**
    * Check if node is an Element (not text, comment, etc.)
    * @override
@@ -115,15 +117,30 @@ export class BrowserAdapter extends AdapterInterface {
       return [];
     }
     if (this.getTagName(node) === "noscript") {
+      if (node.children && node.children.length > 0) {
+        return Array.from(node.children);
+      }
       const content = node.innerHTML || "";
       if (content.trim()) {
+        const cached = this.#noscriptCache.get(node);
+        if (cached && cached.content === content) {
+          return cached.children;
+        }
         const doc = node.ownerDocument || (typeof document !== "undefined" ? document : null);
-        if (doc) {
-          const temp = doc.createElement("div");
-          temp.innerHTML = content;
-          return Array.from(temp.children);
+        if (doc?.implementation?.createHTMLDocument) {
+          try {
+            const inertDoc = doc.implementation.createHTMLDocument("");
+            const temp = inertDoc.createElement("div");
+            temp.innerHTML = content;
+            const children = Array.from(temp.children);
+            this.#noscriptCache.set(node, { content, children });
+            return children;
+          } catch {
+            return [];
+          }
         }
       }
+      return [];
     }
     if (!node.children) {
       return [];
