@@ -382,6 +382,20 @@ describe("BrowserAdapter", () => {
       const liveMeta = liveDom.window.document.querySelector("meta");
       assert.equal(adapter.getCharacterPosition(staticMeta), adapter.getCharacterPosition(liveMeta));
     });
+
+    it("should ignore merged <body> attributes when normalizing static-head offsets", () => {
+      setup();
+      const bodyAttrs = `class="page-home ${"theme-token ".repeat(40)}" data-expr="a>b"`;
+      const staticDom = new JSDOM(
+        `<!DOCTYPE html><html><!-- banner --><static-head><title>Hi</title><meta charset="utf-8"></static-head><body ${bodyAttrs}></body></html>`,
+      );
+      const liveDom = new JSDOM(
+        `<!DOCTYPE html><html><!-- banner --><head><title>Hi</title><meta charset="utf-8"></head><body ${bodyAttrs}></body></html>`,
+      );
+      const staticMeta = staticDom.window.document.querySelector("meta");
+      const liveMeta = liveDom.window.document.querySelector("meta");
+      assert.equal(adapter.getCharacterPosition(staticMeta), adapter.getCharacterPosition(liveMeta));
+    });
   });
 
   describe("stringify", () => {

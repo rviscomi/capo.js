@@ -239,7 +239,7 @@ export class BrowserAdapter extends AdapterInterface {
       let prefix = doctypePrefix + outerHTML.slice(0, idx + targetHTML.length);
       if (typeof node.ownerDocument.querySelector === "function" && node.ownerDocument.querySelector("static-head")) {
         prefix = prefix
-          .replace(/<head><\/head><body>(?=<static-head[\s>/])/i, "")
+          .replace(/<head>([\s\S]*?)<\/head><body(?:\s+(?:"[^"]*"|'[^']*'|[^>"'])*)?>(?=<static-head[\s>/])/i, "$1")
           .replace(/(<\/?)static-head(?=[\s>/])/gi, "$1head");
       }
       return new TextEncoder().encode(prefix).byteLength;
