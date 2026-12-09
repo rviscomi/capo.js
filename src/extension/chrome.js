@@ -92,7 +92,7 @@ export async function init() {
   try {
     await executeCapoWithTask(tabInfo.target, { type: "analyze", runId });
   } catch (err) {
-    console.error("Failed to inspect page:", err);
+    console.warn("Failed to inspect page:", err);
     showStatus("Capo cannot inspect this page.");
     return;
   }
@@ -200,7 +200,7 @@ export function handleCapoClick(event) {
     try {
       await executeCapoWithTask(injectionTarget, { type: "click", click: clickPayload });
     } catch (err) {
-      console.error("Failed to execute click handler script:", err);
+      console.warn("Failed to execute click handler script:", err);
     }
   });
   return clickQueue;

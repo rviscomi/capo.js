@@ -138,8 +138,8 @@ describe("extension/chrome", () => {
     });
 
     it("shows status message when executeScript rejects on restricted pages", async () => {
-      const origError = console.error;
-      console.error = () => {};
+      const origWarn = console.warn;
+      console.warn = () => {};
       executeScriptImpl = async () => {
         throw new Error("Cannot access a chrome:// URL");
       };
@@ -147,7 +147,7 @@ describe("extension/chrome", () => {
       try {
         await chromeExt.init();
       } finally {
-        console.error = origError;
+        console.warn = origWarn;
       }
 
       const status = g.document.getElementById("status");
@@ -321,8 +321,8 @@ describe("extension/chrome", () => {
       });
       const bar = g.document.querySelector("#actual .capo-head-element");
 
-      const origError = console.error;
-      console.error = () => {};
+      const origWarn = console.warn;
+      console.warn = () => {};
       executeScriptImpl = async () => {
         throw new Error("Tab closed");
       };
@@ -330,7 +330,7 @@ describe("extension/chrome", () => {
       try {
         await assert.doesNotReject(() => chromeExt.handleCapoClick(createClickEvent(bar)));
       } finally {
-        console.error = origError;
+        console.warn = origWarn;
       }
 
       // Queue stays unblocked for subsequent clicks
