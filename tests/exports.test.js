@@ -72,4 +72,12 @@ describe("Package Exports", () => {
     assert.ok(pkg.files.includes("!dist/chrome"), "Should exclude dist/chrome");
     assert.ok(pkg.files.includes("!dist/firefox"), "Should exclude dist/firefox");
   });
+
+  it("should package source archive using git archive so untracked files like .env are excluded", async () => {
+    const pkg = JSON.parse(await fs.promises.readFile(new URL("../package.json", import.meta.url), "utf8"));
+    assert.ok(
+      pkg.scripts["package:source"].includes("git archive"),
+      "package:source should use git archive to avoid bundling gitignored files like .env",
+    );
+  });
 });
