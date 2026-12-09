@@ -114,6 +114,18 @@ The `text-scale` meta tag controls whether the document opts in to scaling the r
 
 Like `<meta name=viewport>`, it affects initial layout and typography sizing, so capo.js recommends placing it in the top position.
 
+### `<meta name=color-scheme>`
+
+The `color-scheme` meta tag informs the browser which color schemes (`light`, `dark`) the page supports so the initial canvas background, scrollbars, and form controls can render immediately without a flash of the wrong theme before stylesheets load.
+
+Because it influences initial rendering prior to CSS download, capo.js recommends placing it in the top position.
+
+### `<meta name=referrer>`
+
+The `referrer` meta tag configures the document's referrer policy for subsequent network requests.
+
+Because `<meta name=referrer>` only applies to fetches initiated after it is parsed (including speculative fetches by the browser's preload scanner), capo.js recommends placing it in the top position before any subresource requests.
+
 ### `<base>`
 
 The `base` element sets the base URL for all relative URLs in the document.
@@ -168,7 +180,9 @@ capo.js scans the content of `<style>` tags for `@import` rules. If found, the e
 
 ### `<script src>`
 
-Synchronous scripts block the parsing of the document until they are downloaded and executed.
+### `<script blocking=render>`
+
+Synchronous scripts block the parsing of the document until they are downloaded and executed. Classic or module scripts explicitly marked with `blocking="render"` (even with `async` or `defer`) also block rendering until evaluated, so capo.js classifies them here as well.
 
 capo.js recommends placing them before synchronous styles. While the script still blocks parsing, modern browsers' preload scanners will discover and start downloading subsequent stylesheets in parallel. If placed after stylesheets, the script's execution would be blocked until the stylesheets are fully loaded.
 
@@ -178,12 +192,14 @@ capo.js recommends placing them before synchronous styles. While the script stil
 
 ### `<style>`
 
-Synchronous styles are critical for rendering the page.
+### `<link rel=expect blocking=render>`
+
+Synchronous styles are critical for rendering the page. Internal resource links using `<link rel="expect" href="#target" blocking="render">` (commonly used with View Transitions) similarly block rendering until the target DOM element has been parsed.
 
 capo.js recommends placing them early in the document, but after synchronous scripts (if any), to ensure they are discovered and downloaded as soon as possible.
 
 :::note
-Stylesheets explicitly marked for print media (e.g. `<link rel="stylesheet" media="print">` or `<style media="print">`) are not render-blocking for screen media. capo.js does not classify them as synchronous styles and instead gives them the lowest weight (**1. Everything else**).
+Stylesheets or `rel="expect"` links explicitly marked for print media (e.g. `<link rel="stylesheet" media="print">`, `<style media="print">`, or `<link rel="expect" media="print" blocking="render">`), as well as `disabled` stylesheets, are not render-blocking for screen media. capo.js does not classify them as synchronous styles and instead gives them the lowest weight (**1. Everything else**).
 :::
 
 ## <InlineCapoWeightBars weight="4" /> 4. Preload hints

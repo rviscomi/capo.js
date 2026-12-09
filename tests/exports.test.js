@@ -31,6 +31,7 @@ describe("Package Exports", () => {
     assert.ok(capo.isTitle, "Should export isTitle");
     assert.ok(capo.isPreconnect, "Should export isPreconnect");
     assert.ok(capo.isHighPriorityPreload, "Should export isHighPriorityPreload");
+    assert.ok(capo.hasBlockingRender, "Should export hasBlockingRender");
   });
 
   it("should export validation API", async () => {

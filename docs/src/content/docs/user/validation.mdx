@@ -76,7 +76,7 @@ If capo.js detects zero or more than one `<title>` element, it will log a valida
 <script src="/app.js" defer></script>`}
 />
 
-In the example above, the `<title>` element is missing, so capo.js warns that "Expected exactly 1 `<title>` element, found 0".
+In the example above, the `<title>` element is missing, so capo.js warns that "Expected exactly 1 `<title>` element, found 0". capo.js also warns if a `<title>` element is empty or contains only whitespace.
 
 ## No more than one `<base>` element
 
@@ -91,7 +91,7 @@ If capo.js detects more than one `<base>` element, it will log a validation warn
 <base href="https://example.com/v2/">`}
 />
 
-In the example above, there is more than one `<base>` element, so capo.js warns that "Expected at most 1 `<base>` element, found 2".
+In the example above, there is more than one `<base>` element, so capo.js warns that "Expected at most 1 `<base>` element, found 2". capo.js also checks that `<base>` specifies `href`, `target`, or both, and warns when `<base href>` appears after elements in `<head>` that resolve URLs (such as `<link href>`, `<script src>`, `<script type="importmap">`, or `@import` styles).
 
 ## No invalid `<meta http-equiv>` elements
 
@@ -273,3 +273,12 @@ capo.js validates `<meta name="text-scale">` and logs a warning if:
 - The `content` attribute is missing or empty
 - The value is not one of the supported keywords (`scale` or `legacy`)
 - Multiple `<meta name="text-scale">` elements are declared in the `<head>`
+
+## HTML spec conformance for `<head>` elements
+
+capo.js also validates `<meta>`, `<link>`, `<script>`, and `<style>` attributes against the WHATWG HTML Living Standard (and HTML+RDFa `property` metadata):
+
+- **`<meta>` (`valid-meta`, `valid-meta-color-scheme`):** Requires one of `name`, `http-equiv`, `charset`, `itemprop`, or `property` (keeping `name`, `http-equiv`, `charset`, and `itemprop` mutually exclusive, and disallowing `property` alongside `charset` or `http-equiv`); requires `content` when non-`charset` attributes are used and forbids `content` on `<meta charset>`; restricts `media` to unique values on `name="theme-color"`; allows at most one `<meta name="color-scheme">`; and warns when `<meta name="referrer">` comes after elements that initiate subresource fetches.
+- **`<link>` (`valid-link`):** Requires `rel`, `itemprop`, or `property` (disallowing `rel` and `itemprop` together); requires `href` or `imagesrcset`; enforces `as` rules for `preload` and `modulepreload`; validates `imagesrcset` and `imagesizes` on `<link rel="preload" as="image">`; restricts `disabled` to `rel="stylesheet"` and `blocking` to `rel="stylesheet"` or `rel="expect"`; and flags obsolete `charset` and `rev` attributes.
+- **`<script>` (`valid-script`):** Flags ineffective `async`, `defer`, or `blocking` attributes on inline classic scripts without `src`; flags `defer` and `nomodule` on `type="module"`; and disallows fetch/execution attributes (`src`, `async`, `defer`, `nomodule`, `crossorigin`, `integrity`, `referrerpolicy`, `blocking`, `fetchpriority`) on `importmap`, `speculationrules`, and data block scripts.
+- **`<style>` (`valid-style`):** Flags the obsolete `type` attribute on `<style>` elements.
