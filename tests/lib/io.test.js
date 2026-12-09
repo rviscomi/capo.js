@@ -199,5 +199,18 @@ describe("IO", () => {
       assert.strictEqual(viz.visual, "test");
       assert.strictEqual(typeof payload.expiry, "string");
     });
+
+    it("should round-trip CSS-escaped attribute names in stringifyElement and createElementFromSelector", () => {
+      const { document } = createDocument("");
+      const io = new IO(document, new Options(), mockConsole());
+      const el = document.createElement("meta");
+      el.setAttribute("xml:lang", "en");
+      el.setAttribute("data-foo", "bar");
+      const selector = io.stringifyElement(el);
+      const recreated = io.createElementFromSelector(selector);
+      assert.ok(recreated);
+      assert.strictEqual(recreated.getAttribute("xml:lang"), "en");
+      assert.strictEqual(recreated.getAttribute("data-foo"), "bar");
+    });
   });
 });

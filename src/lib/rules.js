@@ -107,26 +107,28 @@ function getRelTokens(element, adapter) {
 }
 
 /**
- * Return normalized script type (excluding MIME parameters).
+ * Classify a script element's type per HTML spec:
+ * - "classic": absent type, empty string "", or valid JS MIME type (ignoring parameters)
+ * - "module": exact "module" keyword (ASCII case-insensitive, trimmed, no MIME parameters)
+ * - "non-js": any other type (data blocks, importmap, speculationrules, malformed types)
  * @param {any} element
  * @param {AdapterInterface} adapter
- * @returns {string}
+ * @returns {"classic" | "module" | "non-js"}
  */
-function getNormalizedScriptType(element, adapter) {
+function getScriptKind(element, adapter) {
   const type = adapter.getAttribute(element, "type");
-  if (!type) {
-    return "";
+  if (type === null || type === "") {
+    return "classic";
   }
-  return type.split(";")[0].trim().toLowerCase();
-}
-
-/**
- * Check whether a script type is executable JavaScript (classic or module).
- * @param {string} normalizedType
- * @returns {boolean}
- */
-function isExecutableScriptType(normalizedType) {
-  return normalizedType === "" || normalizedType === "module" || JS_MIME_TYPES.has(normalizedType);
+  const trimmed = type.trim().toLowerCase();
+  if (trimmed === "module") {
+    return "module";
+  }
+  const mime = type.split(";")[0].trim().toLowerCase();
+  if (mime && JS_MIME_TYPES.has(mime)) {
+    return "classic";
+  }
+  return "non-js";
 }
 
 /**
@@ -174,13 +176,11 @@ export function isAsyncScript(element, adapter) {
   if (adapter.getTagName(element) !== "script") {
     return false;
   }
-  const normalizedType = getNormalizedScriptType(element, adapter);
-  if (!isExecutableScriptType(normalizedType)) {
+  const kind = getScriptKind(element, adapter);
+  if (kind === "non-js") {
     return false;
   }
-  return (
-    adapter.hasAttribute(element, "async") && (adapter.hasAttribute(element, "src") || normalizedType === "module")
-  );
+  return adapter.hasAttribute(element, "async") && (adapter.hasAttribute(element, "src") || kind === "module");
 }
 
 /**
@@ -214,8 +214,7 @@ export function isSyncScript(element, adapter) {
     return false;
   }
 
-  const normalizedType = getNormalizedScriptType(element, adapter);
-  if (!isExecutableScriptType(normalizedType) || normalizedType === "module") {
+  if (getScriptKind(element, adapter) !== "classic") {
     return false;
   }
 
@@ -287,8 +286,8 @@ export function isDeferScript(element, adapter) {
     return false;
   }
 
-  const normalizedType = getNormalizedScriptType(element, adapter);
-  if (!isExecutableScriptType(normalizedType)) {
+  const kind = getScriptKind(element, adapter);
+  if (kind === "non-js") {
     return false;
   }
 
@@ -296,7 +295,7 @@ export function isDeferScript(element, adapter) {
     return false;
   }
 
-  if (normalizedType === "module") {
+  if (kind === "module") {
     return true;
   }
 

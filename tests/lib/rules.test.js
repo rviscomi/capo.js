@@ -553,6 +553,18 @@ describe("rules.js", () => {
         getWeight(createElement('<script src="x" type="text/plain" async></script>'), adapter),
         ElementWeights.OTHER,
       );
+      assert.strictEqual(
+        getWeight(createElement('<script type=";foo">console.log(1)</script>'), adapter),
+        ElementWeights.OTHER,
+      );
+      assert.strictEqual(
+        getWeight(createElement('<script type="   ">console.log(1)</script>'), adapter),
+        ElementWeights.OTHER,
+      );
+      assert.strictEqual(
+        getWeight(createElement('<script type="module; charset=utf-8">console.log(1)</script>'), adapter),
+        ElementWeights.OTHER,
+      );
       assert.strictEqual(isDeferScript(createElement('<script src="a.js" async defer></script>'), adapter), false);
     });
 

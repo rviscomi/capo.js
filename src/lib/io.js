@@ -217,16 +217,16 @@ export class IO {
     // Create the new element
     const element = doc.createElement(tagName);
 
-    // Extract the attribute key-value pairs from the selector
-    const attributes = selector.match(/\[([A-Za-z0-9_:-]+)="((?:\\.|[^"\\])*)"\]/g) || [];
+    // Extract the attribute key-value pairs from the selector (including CSS-escaped names)
+    const attributes = selector.match(/\[((?:\\.|[A-Za-z0-9_:-])+)="((?:\\.|[^"\\])*)"\]/g) || [];
 
     // Set the attributes on the new element
     attributes.forEach((attribute) => {
       // Trim square brackets
       attribute = attribute.slice(1, -1);
       const delimeterPosition = attribute.indexOf("=");
-      // Everything before the =
-      const key = attribute.slice(0, delimeterPosition);
+      // Everything before the =, unescaping CSS identifier escapes
+      const key = attribute.slice(0, delimeterPosition).replace(/\\(.)/g, "$1");
       // Everything after the =, with JSON-quoted string parsed safely
       const rawValue = attribute.slice(delimeterPosition + 1);
       let value;
@@ -235,7 +235,11 @@ export class IO {
       } catch {
         value = rawValue.slice(1, -1);
       }
-      element.setAttribute(key, value);
+      try {
+        element.setAttribute(key, value);
+      } catch {
+        // Ignore malformed attribute names
+      }
     });
 
     return element;

@@ -60,7 +60,7 @@ import { getValidationWarnings, getCustomValidations } from "./lib/validation.js
  * @typedef {Object} AnalyzeHeadOptions
  * @property {boolean} [includeValidation=true] - Whether to include document-level validation warnings
  * @property {boolean} [includeCustomValidations=true] - Whether to include element-level custom validations
- * @property {string|null} [pageOrigin=null] - Page origin for validation context (e.g., origin trial validation)
+ * @property {string|null} [pageOrigin=undefined] - Page origin for validation context (e.g., origin trial validation); pass null to disable document.location fallback
  */
 
 /**
@@ -103,11 +103,11 @@ export function analyzeHead(headNode, adapter, options = {}) {
  *
  * @param {any} headNode - The <head> element
  * @param {AdapterInterface} adapter - HTMLAdapter implementation
- * @param {string|null} [pageOrigin=null] - Page origin for validation
+ * @param {string|null} [pageOrigin=undefined] - Page origin for validation
  * @returns {Array<CustomValidation>}
  * @private
  */
-function getElementValidations(headNode, adapter, pageOrigin = null) {
+function getElementValidations(headNode, adapter, pageOrigin = undefined) {
   /** @type {Array<CustomValidation>} */
   const customValidations = [];
   const children = adapter.getChildren(headNode);

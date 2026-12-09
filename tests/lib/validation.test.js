@@ -642,11 +642,39 @@ describe("validation.js", () => {
       assert.ok(warnings.some((w) => w.warning.toLowerCase().includes("img elements are not allowed")));
     });
 
-    it("should allow arbitrary elements inside template in head", () => {
-      const { head } = createDocument("<template><div>Allowed</div></template>");
-      const template = head.querySelector("template");
-      assert.ok(template);
-      assert.strictEqual(hasValidationWarning(template, adapter), false);
+    it("should allow arbitrary elements inside template in head (including AST-like adapters)", () => {
+      const astAdapter = /** @type {any} */ ({
+        getTagName: (/** @type {any} */ n) => n?.tag || "",
+        getAttribute: () => null,
+        hasAttribute: () => false,
+        getAttributeNames: () => [],
+        getTextContent: () => "",
+        getChildren: (/** @type {any} */ n) => n?.children || [],
+        getParent: (/** @type {any} */ n) => n?.parent || null,
+        getSiblings: () => [],
+        isElement: () => true,
+        stringify: (/** @type {any} */ n) => `<${n?.tag}>`,
+      });
+      const divChild = { tag: "div", children: [] };
+      const templateNode = { tag: "template", children: [divChild] };
+      const titleNode = { tag: "title", children: [] };
+      const headNode = { tag: "head", children: [titleNode, templateNode] };
+      assert.strictEqual(hasValidationWarning(templateNode, astAdapter), false);
+      const warnings = getValidationWarnings(headNode, astAdapter);
+      assert.strictEqual(
+        warnings.some((w) => w.ruleId === "no-invalid-head-elements"),
+        false,
+      );
+    });
+
+    it("should disallow non-link/meta/style head elements inside noscript", () => {
+      const { head } = createDocument("<noscript><title>Bad</title><script>1</script></noscript>");
+      const noscript = head.querySelector("noscript");
+      assert.ok(noscript);
+      assert.strictEqual(hasValidationWarning(noscript, adapter), true);
+      const warnings = getValidationWarnings(head, adapter);
+      assert.ok(warnings.some((w) => w.warning.toLowerCase().includes("title elements are not allowed")));
+      assert.ok(warnings.some((w) => w.warning.toLowerCase().includes("script elements are not allowed")));
     });
 
     it("should only flag second base element as duplicate", () => {
