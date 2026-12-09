@@ -1,12 +1,59 @@
 /**
  * @vitest-environment jsdom
  */
-import { describe, it, beforeEach, expect } from "vitest";
+import { describe, it, beforeEach, expect, vi } from "vitest";
 import { VirtualConsole } from "../src/lib/VirtualConsole.js";
 import { CapoWidgetElement } from "../src/lib/CapoWidgetElement.js";
 
+function createWidgetHTML(snippetHtml = "") {
+  return `
+    <capo-widget class="capo-widget">
+      <div role="tablist">
+        <button role="tab">HTML</button>
+        <button role="tab">Results</button>
+      </div>
+      <div class="capo-widget-code-container">
+        <pre class="capo-widget-highlight"><code class="capo-widget-code"></code></pre>
+        <textarea class="capo-widget-input">${snippetHtml}</textarea>
+      </div>
+      <virtual-console></virtual-console>
+    </capo-widget>
+  `;
+}
+
+describe("CapoWidgetElement deferred virtual-console upgrade", () => {
+  it("should wait for virtual-console upgrade before auto-running and skip disconnected widgets", async () => {
+    if (!customElements.get("capo-widget")) {
+      customElements.define("capo-widget", CapoWidgetElement);
+    }
+
+    const connectedWrapper = document.createElement("div");
+    connectedWrapper.innerHTML = createWidgetHTML("<title>Connected</title>");
+    document.body.appendChild(connectedWrapper);
+
+    const disconnectedWrapper = document.createElement("div");
+    disconnectedWrapper.innerHTML = createWidgetHTML("<title>Disconnected</title>");
+    document.body.appendChild(disconnectedWrapper);
+    disconnectedWrapper.remove();
+
+    const connectedVC = connectedWrapper.querySelector("virtual-console");
+    const disconnectedVC = disconnectedWrapper.querySelector("virtual-console");
+    expect(connectedVC.children.length).toBe(0);
+    expect(disconnectedVC.children.length).toBe(0);
+
+    if (!customElements.get("virtual-console")) {
+      customElements.define("virtual-console", VirtualConsole);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(connectedVC.children.length).toBeGreaterThan(0);
+    expect(disconnectedVC.children.length).toBe(0);
+  });
+});
+
 describe("CapoWidgetElement", () => {
   beforeEach(() => {
+    vi.restoreAllMocks();
     if (!customElements.get("virtual-console")) {
       customElements.define("virtual-console", VirtualConsole);
     }
@@ -15,22 +62,6 @@ describe("CapoWidgetElement", () => {
     }
     document.body.innerHTML = "";
   });
-
-  function createWidgetHTML(snippetHtml = "") {
-    return `
-      <capo-widget class="capo-widget">
-        <div role="tablist">
-          <button role="tab">HTML</button>
-          <button role="tab">Results</button>
-        </div>
-        <div class="capo-widget-code-container">
-          <pre class="capo-widget-highlight"><code class="capo-widget-code"></code></pre>
-          <textarea class="capo-widget-input">${snippetHtml}</textarea>
-        </div>
-        <virtual-console></virtual-console>
-      </capo-widget>
-    `;
-  }
 
   it("should auto-run capo on mount and populate virtual console", () => {
     const container = document.createElement("div");
@@ -136,5 +167,76 @@ describe("CapoWidgetElement", () => {
 
     const warnings = Array.from(virtualConsole.querySelectorAll(".warn"));
     expect(warnings.some((w) => w.textContent.includes("Expected exactly 1 <title> element"))).toBe(true);
+  });
+
+  it("should run only once when clicking Results tab also sets aria-selected", async () => {
+    const wrapper = document.createElement("div");
+    wrapper.innerHTML = createWidgetHTML("<title>Initial</title>");
+    document.body.appendChild(wrapper);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const widget = wrapper.querySelector("capo-widget");
+    const resultsTab = wrapper.querySelector('[role="tab"]:nth-child(2)');
+    const runSpy = vi.spyOn(widget, "runCapo");
+
+    resultsTab.addEventListener("click", () => {
+      // Capture listener must already have guarded against MutationObserver before child mutates aria-selected
+      expect(widget._ranOnClick).toBe(true);
+      resultsTab.setAttribute("aria-selected", "true");
+    });
+
+    resultsTab.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(runSpy).toHaveBeenCalledTimes(1);
+
+    // Subsequent keyboard activation should still trigger runCapo
+    resultsTab.setAttribute("aria-selected", "false");
+    await Promise.resolve();
+    resultsTab.setAttribute("aria-selected", "true");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(runSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("should recover click guard if tab click stops propagation", async () => {
+    const wrapper = document.createElement("div");
+    wrapper.innerHTML = createWidgetHTML("<title>Initial</title>");
+    document.body.appendChild(wrapper);
+
+    const widget = wrapper.querySelector("capo-widget");
+    const resultsTab = wrapper.querySelector('[role="tab"]:nth-child(2)');
+    const runSpy = vi.spyOn(widget, "runCapo");
+
+    resultsTab.addEventListener("click", (e) => {
+      e.stopPropagation();
+      resultsTab.setAttribute("aria-selected", "true");
+    });
+
+    resultsTab.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(runSpy).toHaveBeenCalledTimes(1);
+
+    resultsTab.setAttribute("aria-selected", "false");
+    await Promise.resolve();
+    resultsTab.setAttribute("aria-selected", "true");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(runSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("should disconnect observer and listeners when removed from DOM", async () => {
+    const wrapper = document.createElement("div");
+    wrapper.innerHTML = createWidgetHTML("<title>Initial</title>");
+    document.body.appendChild(wrapper);
+
+    const widget = wrapper.querySelector("capo-widget");
+    const resultsTab = wrapper.querySelector('[role="tab"]:nth-child(2)');
+    const runSpy = vi.spyOn(widget, "runCapo");
+
+    widget.remove();
+
+    resultsTab.click();
+    resultsTab.setAttribute("aria-selected", "true");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(runSpy).not.toHaveBeenCalled();
   });
 });

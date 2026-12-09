@@ -7,6 +7,7 @@ import VirtualConsole from "./VirtualConsole.astro";
 <script>
   import { run } from "../../../src/web/capo.js";
   import { fetchGist, exchangeCodeForToken, createGist } from "../lib/gist.js";
+  import { resolvePageOrigin, buildRunUrl, buildShareUrl } from "../lib/capoClient.js";
   import { highlightHTML } from "../lib/CapoWidgetElement.js";
   import type { VirtualConsole } from "../lib/VirtualConsole.js";
 
@@ -28,7 +29,6 @@ import VirtualConsole from "./VirtualConsole.astro";
   let codeEl: HTMLElement | null = null;
   let lastFetchedUrl = "";
   let lastFetchedUrlHtml = "";
-  let activeTabName = "HTML";
   let activeFetchController: AbortController | null = null;
   let activeFetchPromise: Promise<string> | null = null;
   let activeFetchUrl: string | null = null;
@@ -63,12 +63,6 @@ import VirtualConsole from "./VirtualConsole.astro";
       syncHighlight();
     }
 
-    await handleOAuthCallback();
-    const loadedGist = await initGist();
-    if (!loadedGist) {
-      initUrl();
-    }
-
     if (input) {
       input.addEventListener("submit", (e) => {
         handleSubmit();
@@ -81,6 +75,12 @@ import VirtualConsole from "./VirtualConsole.astro";
       defaultShareBtnContent = shareBtn.innerHTML;
       shareBtn.addEventListener("click", () => handleShare());
     }
+
+    await handleOAuthCallback();
+    const hasGistParam = await initGist();
+    if (!hasGistParam) {
+      initUrl();
+    }
   }
 
   function findTab(name: string): HTMLElement | null {
@@ -92,7 +92,6 @@ import VirtualConsole from "./VirtualConsole.astro";
   }
 
   function switchTab(name: string) {
-    activeTabName = name;
     const tab = findTab(name);
     if (tab) {
       tab.click();
@@ -114,7 +113,7 @@ import VirtualConsole from "./VirtualConsole.astro";
     }
   }
 
-  async function initGist() {
+  async function initGist(): Promise<boolean> {
     const thisUrl = new URL(location.href);
     const gistParam = thisUrl.searchParams.get("gist");
     if (!gistParam) {
@@ -123,7 +122,7 @@ import VirtualConsole from "./VirtualConsole.astro";
 
     if (!/^[a-f0-9]+$/i.test(gistParam.trim())) {
       showNotification(`Invalid Gist ID "${gistParam}"`, true);
-      return false;
+      return true;
     }
 
     switchTab("HTML");
@@ -139,15 +138,15 @@ import VirtualConsole from "./VirtualConsole.astro";
         syncHighlight();
       }
       await handleSubmit();
-      return true;
     } catch (e: any) {
       console.error("Capo error loading gist", e);
+      showNotification(`Error loading Gist: ${e.message}`, true);
       if (markup) {
         markup.value = `Error loading Gist: ${e.message}`;
         syncHighlight();
       }
-      return false;
     }
+    return true;
   }
 
   let notificationTimeout: ReturnType<typeof setTimeout>;
@@ -230,9 +229,9 @@ import VirtualConsole from "./VirtualConsole.astro";
     return "HTML";
   }
 
-  async function handleShare(targetTab?: string) {
+  async function handleShare(targetTab?: "URL" | "HTML") {
     if (!shareBtn) return;
-    const selectedTab = targetTab || getSelectedTab();
+    const selectedTab: "URL" | "HTML" = targetTab === "URL" || targetTab === "HTML" ? targetTab : getSelectedTab();
     let htmlContent: string | undefined;
 
     if (shareResetTimeout) {
@@ -256,9 +255,10 @@ import VirtualConsole from "./VirtualConsole.astro";
         }
         htmlContent = await getStaticHTML(url.value);
       } catch (e: any) {
-        showNotification(`Failed to fetch URL HTML: ${e.message}`, true);
         shareBtn.disabled = false;
         shareBtn.innerHTML = originalContent;
+        if (e.name === "AbortError") return;
+        showNotification(`Failed to fetch URL HTML: ${e.message}`, true);
         return;
       }
     } else {
@@ -306,21 +306,26 @@ import VirtualConsole from "./VirtualConsole.astro";
         syncHighlight();
       }
 
-      const shareUrl = new URL(location.href);
-      if (selectedTab === "URL" && url?.value) {
-        shareUrl.searchParams.set("url", url.value);
-      } else {
-        shareUrl.searchParams.delete("url");
-      }
-      shareUrl.searchParams.set("gist", gistId);
-
+      const shareUrl = buildShareUrl(location.href, selectedTab, url?.value, gistId);
       history.replaceState(null, "", shareUrl);
 
-      await navigator.clipboard.writeText(shareUrl.toString()).catch(() => {});
+      let copied = false;
+      if (navigator.clipboard?.writeText) {
+        try {
+          await navigator.clipboard.writeText(shareUrl.toString());
+          copied = true;
+        } catch {
+          // Ignore clipboard write errors (e.g., lost document focus or insecure context)
+        }
+      }
 
-      shareBtn.innerHTML = "✓ Link copied!";
+      shareBtn.innerHTML = copied ? "✓ Link copied!" : "✓ Gist created!";
       shareBtn.classList.add("success");
-      showNotification("Gist created and permalink copied to clipboard!");
+      showNotification(
+        copied
+          ? "Gist created and permalink copied to clipboard!"
+          : "Gist created! Copy the permalink from the address bar.",
+      );
 
       shareResetTimeout = setTimeout(() => {
         shareResetTimeout = null;
@@ -330,7 +335,10 @@ import VirtualConsole from "./VirtualConsole.astro";
         }
       }, 3500);
     } catch (e: any) {
-      if (e.name === "AbortError") return;
+      if (e.name === "AbortError") {
+        shareBtn.innerHTML = originalContent;
+        return;
+      }
       if (e.message === "Unauthorized") {
         localStorage.removeItem("capo_github_token");
         // Retry share to trigger redirect
@@ -345,37 +353,17 @@ import VirtualConsole from "./VirtualConsole.astro";
     }
   }
 
-  function setUrl(urlParam: string) {
-    const thisUrl = new URL(location.href);
-    thisUrl.searchParams.delete("gist");
-    thisUrl.searchParams.set("url", urlParam);
-    history.replaceState(null, "", thisUrl);
-  }
-
   async function handleSubmit() {
     try {
       const html = await getHtml();
       if (!virtualConsole) return;
+      if (typeof virtualConsole.clear !== "function" && typeof customElements !== "undefined") {
+        await customElements.whenDefined("virtual-console");
+      }
+      if (typeof virtualConsole.clear !== "function") return;
       virtualConsole.clear();
       const selectedTab = getSelectedTab();
-      let pageOrigin: string | undefined;
-      const currentParams = new URL(location.href).searchParams;
-      const candidateUrl =
-        selectedTab === "URL"
-          ? url?.value
-          : currentParams.has("gist")
-            ? currentParams.get("url") || undefined
-            : undefined;
-      if (candidateUrl) {
-        try {
-          const parsed = new URL(candidateUrl);
-          if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-            pageOrigin = parsed.origin;
-          }
-        } catch {
-          // Ignore malformed candidate URL
-        }
-      }
+      const pageOrigin = resolvePageOrigin(selectedTab, url?.value, location.href);
       run(html, virtualConsole, { pageOrigin });
     } catch (e: any) {
       if (e.name === "AbortError") return;
@@ -392,8 +380,9 @@ import VirtualConsole from "./VirtualConsole.astro";
       if (!url || !url.value || !url.validity.valid) {
         throw new Error(`Invalid URL "${url?.value || ""}"`);
       }
-      if (url.value != url.getAttribute("placeholder")) {
-        setUrl(url.value);
+      const nextUrl = buildRunUrl(location.href, url.value, url.getAttribute("placeholder"));
+      if (nextUrl) {
+        history.replaceState(null, "", nextUrl);
       }
       html = await getStaticHTML(url.value);
     } else {
@@ -420,14 +409,15 @@ import VirtualConsole from "./VirtualConsole.astro";
       activeFetchController.abort();
     }
 
-    activeFetchController = new AbortController();
+    const controller = new AbortController();
+    activeFetchController = controller;
     activeFetchUrl = targetUrl;
 
-    activeFetchPromise = (async () => {
+    const promise = (async () => {
       const proxy = new URL("https://capo.rviscomi.workers.dev/");
       proxy.searchParams.set("url", targetUrl);
 
-      const response = await fetch(proxy, { signal: activeFetchController?.signal });
+      const response = await fetch(proxy, { signal: controller.signal });
 
       if (response.status == 502) {
         throw new Error(`502 Gateway Error. The URL ${targetUrl} cannot be fetched. (Possibly too many redirects)`);
@@ -445,12 +435,13 @@ import VirtualConsole from "./VirtualConsole.astro";
       lastFetchedUrlHtml = text;
 
       return text;
-    } )();
+    })();
+    activeFetchPromise = promise;
 
     try {
-      return await activeFetchPromise;
+      return await promise;
     } finally {
-      if (activeFetchUrl === targetUrl) {
+      if (activeFetchPromise === promise) {
         activeFetchPromise = null;
         activeFetchController = null;
         activeFetchUrl = null;

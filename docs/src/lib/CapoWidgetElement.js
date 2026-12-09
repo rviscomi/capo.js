@@ -20,6 +20,13 @@ export function highlightHTML(code) {
   });
 }
 
+function getResultsTabTarget(target) {
+  const element = target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
+  const tab = element?.closest('[role="tab"]');
+  if (!tab) return null;
+  return (tab.textContent || "").trim().toUpperCase().includes("RESULTS") ? tab : null;
+}
+
 export class CapoWidgetElement extends HTMLElement {
   connectedCallback() {
     this.init();
@@ -30,16 +37,26 @@ export class CapoWidgetElement extends HTMLElement {
       if (this.onInput) this.textarea.removeEventListener("input", this.onInput);
       if (this.onScroll) this.textarea.removeEventListener("scroll", this.onScroll);
     }
+    if (this.onClickCapture) {
+      this.removeEventListener("click", this.onClickCapture, true);
+    }
     if (this.onClick) {
       this.removeEventListener("click", this.onClick);
+    }
+    if (this._clickResetTimer) {
+      clearTimeout(this._clickResetTimer);
+      this._clickResetTimer = null;
     }
     if (this.tabObserver) {
       this.tabObserver.disconnect();
       this.tabObserver = null;
     }
+    this._ranOnClick = false;
   }
 
   init() {
+    this.disconnectedCallback();
+
     this.textarea = this.querySelector(".capo-widget-input");
     this.highlightPre = this.querySelector(".capo-widget-highlight");
     this.code = this.querySelector(".capo-widget-code");
@@ -54,20 +71,29 @@ export class CapoWidgetElement extends HTMLElement {
       this.syncHighlight();
     }
 
-    // Re-run whenever user switches to Results tab (via click or keyboard Arrow keys)
-    this.onClick = (e) => {
-      const tab = e.target.closest('[role="tab"]');
-      if (tab) {
-        const tabText = (tab.textContent || "").trim().toUpperCase();
-        if (tabText.includes("RESULTS")) {
-          this.runCapo();
-          this._ranOnClick = true;
-          queueMicrotask(() => {
-            this._ranOnClick = false;
-          });
-        }
-      }
+    // Re-run whenever user switches to Results tab (via click or keyboard Arrow keys).
+    // Capture runs before StarlightTabs mutates aria-selected (so MutationObserver skips even
+    // when browsers flush microtasks between child and ancestor listeners), and bubble resets
+    // the guard after StarlightTabs finishes (with a macrotask fallback if propagation stops).
+    this.onClickCapture = (e) => {
+      if (!getResultsTabTarget(e.target)) return;
+      this._ranOnClick = true;
+      clearTimeout(this._clickResetTimer);
+      this._clickResetTimer = setTimeout(() => {
+        this._ranOnClick = false;
+        this._clickResetTimer = null;
+      }, 0);
+      this.runCapo();
     };
+    this.onClick = (e) => {
+      if (!getResultsTabTarget(e.target)) return;
+      clearTimeout(this._clickResetTimer);
+      this._clickResetTimer = null;
+      queueMicrotask(() => {
+        this._ranOnClick = false;
+      });
+    };
+    this.addEventListener("click", this.onClickCapture, true);
     this.addEventListener("click", this.onClick);
 
     const resultsTab = Array.from(this.querySelectorAll('[role="tab"]')).find((tab) =>
@@ -75,7 +101,7 @@ export class CapoWidgetElement extends HTMLElement {
     );
     if (resultsTab && typeof MutationObserver !== "undefined") {
       this.tabObserver = new MutationObserver(() => {
-        if (!this._ranOnClick && resultsTab.getAttribute("aria-selected") === "true") {
+        if (this.isConnected && !this._ranOnClick && resultsTab.getAttribute("aria-selected") === "true") {
           this.runCapo();
         }
       });
@@ -107,7 +133,7 @@ export class CapoWidgetElement extends HTMLElement {
   }
 
   runCapo() {
-    if (!this.textarea || !this.virtualConsole) return;
+    if (!this.textarea || !this.virtualConsole || typeof this.virtualConsole.clear !== "function") return;
     const html = this.textarea.value;
     try {
       this.virtualConsole.clear();
