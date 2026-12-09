@@ -45,14 +45,15 @@ const MAX_ELEMENT_HTML_LENGTH = 50_000;
 /**
  * @param {IO} io
  * @param {Options} options
- * @returns {Promise<{ url: string, error?: string, actual: Array<{ weight: number, color: string, selector: string, html: string, isValid: boolean, customValidations: any }> }>}
+ * @param {string | undefined} runId
+ * @returns {Promise<{ runId?: string, error?: string, actual: Array<{ weight: number, color: string, selector: string, html: string, isValid: boolean, customValidations: any }> }>}
  */
-async function run(io, options) {
+async function run(io, options, runId) {
   await io.init();
   const headElement = io.getHead();
   if (!headElement) {
     return {
-      url: document.location.href,
+      runId,
       error: "No <head> element found on this page.",
       actual: [],
     };
@@ -68,7 +69,7 @@ async function run(io, options) {
   const headWeights = io.logAnalysis(result);
 
   return {
-    url: document.location.href,
+    runId,
     actual: headWeights.map(({ element, weight, isValid, customValidations }) => {
       const rawHtml = element.innerHTML || "";
       return {
@@ -98,13 +99,16 @@ async function init() {
   const options = await initOptions();
   const io = new IO(document, options);
 
-  const { click } = await chrome.storage.local.get("click");
+  const { click, runId } = await chrome.storage.local.get(["click", "runId"]);
   if (click) {
-    io.isStaticHead = true;
-    io.logElementFromSelector(JSON.parse(click));
     await chrome.storage.local.remove("click");
+    const parsedClick = JSON.parse(click);
+    if (parsedClick?.selector) {
+      io.isStaticHead = true;
+      io.logElementFromSelector(parsedClick);
+    }
   } else {
-    const data = await run(io, options);
+    const data = await run(io, options, runId);
     try {
       await chrome.storage.local.set({ data });
     } catch {

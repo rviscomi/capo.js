@@ -362,6 +362,10 @@ describe("build-extension", () => {
         assert.ok(!fs.existsSync(path.join(distDir, "chrome", "README.md")));
         assert.ok(!fs.existsSync(path.join(distDir, "chrome", "images", ".DS_Store")));
         assert.ok(fs.existsSync(path.join(distDir, "chrome", "capo.html")));
+        assert.ok(!fs.existsSync(path.join(distDir, "firefox", ".DS_Store")));
+        assert.ok(!fs.existsSync(path.join(distDir, "firefox", "README.md")));
+        assert.ok(!fs.existsSync(path.join(distDir, "firefox", "images", ".DS_Store")));
+        assert.ok(fs.existsSync(path.join(distDir, "firefox", "capo.html")));
       });
 
       it("should zip safely when dist path contains spaces", () => {

@@ -31,7 +31,7 @@ export const DEFAULT_ZIP_PATH = path.resolve("dist/chrome.zip");
  * @returns {PublishConfig}
  */
 export function getConfig(env = process.env) {
-  const missingEnv = REQUIRED_ENV.filter((name) => !env[name]);
+  const missingEnv = REQUIRED_ENV.filter((name) => !env[name]?.trim());
   if (missingEnv.length > 0) {
     throw new Error(`Missing required environment variables: ${missingEnv.join(", ")}`);
   }

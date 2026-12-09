@@ -37,18 +37,17 @@ async function init() {
     return;
   }
 
+  const runId = crypto.randomUUID();
   let rendered = false;
   /** @param {any} result */
   const renderIfMatching = (result) => {
-    if (!result) return;
-    if (result.url && tabInfo.url && result.url !== tabInfo.url) {
-      return;
-    }
+    if (!result || result.runId !== runId) return;
     rendered = true;
     print(result);
   };
 
-  chrome.storage.onChanged.addListener((changes) => {
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== "local") return;
     console.log("Storage changed", changes);
     const { data } = changes;
     if (data?.newValue) {
@@ -56,7 +55,8 @@ async function init() {
     }
   });
 
-  await chrome.storage.local.remove("data");
+  await chrome.storage.local.remove(["data", "click"]);
+  await chrome.storage.local.set({ runId });
 
   try {
     await chrome.scripting.executeScript({
@@ -144,9 +144,10 @@ function getCapoHeadElement({ weight, color, selector, html, isValid, customVali
  * @param {MouseEvent} event
  */
 async function handleCapoClick(event) {
-  const target = /** @type {HTMLElement} */ (event.target);
-  if (!target || !target.dataset) return;
+  const target = event.target instanceof Element ? event.target.closest(".capo-head-element") : null;
+  if (!(target instanceof HTMLElement)) return;
   const { weight, selector, html } = target.dataset;
+  if (!selector) return;
   const customValidations = JSON.parse(target.dataset.customValidations || "{}");
   const isValid = !target.classList.contains("invalid");
 
@@ -160,9 +161,17 @@ async function handleCapoClick(event) {
     }),
   });
   const tabInfo = await getCurrentTab();
-  if (!tabInfo) return;
-  await chrome.scripting.executeScript({
-    target: tabInfo.target,
-    files: ["capo.js"],
-  });
+  if (!tabInfo) {
+    await chrome.storage.local.remove("click");
+    return;
+  }
+  try {
+    await chrome.scripting.executeScript({
+      target: tabInfo.target,
+      files: ["capo.js"],
+    });
+  } catch (err) {
+    await chrome.storage.local.remove("click");
+    console.error("Failed to execute click handler script:", err);
+  }
 }
