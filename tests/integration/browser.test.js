@@ -33,9 +33,14 @@ describe("Browser Integration Tests", () => {
       // Should have no validation warnings
       assert.strictEqual(warnings.length, 0, "Optimal head should have no warnings");
 
-      // Verify weight ordering (higher weights = higher priority)
+      // Verify weight ordering across all elements (higher weights = higher priority)
       const weightValues = weights.map((w) => w.weight);
-      assert.ok(weightValues[0] >= weightValues[1], "Elements should be in descending weight order");
+      for (let i = 0; i < weightValues.length - 1; i++) {
+        assert.ok(
+          weightValues[i] >= weightValues[i + 1],
+          `Expected weight[${i}] (${weightValues[i]}) >= weight[${i + 1}] (${weightValues[i + 1]})`,
+        );
+      }
     });
 
     it("should analyze suboptimal head structure", () => {
@@ -49,8 +54,9 @@ describe("Browser Integration Tests", () => {
       const weights = getHeadWeights(head, adapter);
       const warnings = getValidationWarnings(head, adapter);
 
-      // Should detect all elements
+      // Should detect all elements and warn about missing viewport
       assert.strictEqual(weights.length, 4);
+      assert.ok(warnings.some((w) => w.ruleId === "require-meta-viewport"));
 
       // Charset should be first (weight 10)
       const charsetWeight = weights.find((w) => w.element.matches("[charset]"));
@@ -75,16 +81,16 @@ describe("Browser Integration Tests", () => {
 
       const warnings = getValidationWarnings(head, adapter);
 
-      // Should have warnings for multiple titles, multiple bases, multiple viewports, and CSP
+      // Should have warnings for multiple titles, multiple bases, and multiple viewports
       assert.ok(warnings.length >= 3, `Expected at least 3 warnings, got ${warnings.length}`);
 
-      // Check for specific warning types
       const hasMultipleTitles = warnings.some((w) => w.warning.includes("title"));
       const hasMultipleBases = warnings.some((w) => w.warning.includes("base"));
-      const hasCSPWarning = warnings.some((w) => w.warning.includes("CSP"));
+      const hasMultipleViewports = warnings.some((w) => w.warning.includes("viewport"));
 
       assert.ok(hasMultipleTitles, "Should warn about multiple titles");
-      assert.ok(hasMultipleBases || hasCSPWarning, "Should warn about multiple bases or CSP");
+      assert.ok(hasMultipleBases, "Should warn about multiple bases");
+      assert.ok(hasMultipleViewports, "Should warn about multiple viewports");
     });
 
     it("should handle empty head", () => {
@@ -215,8 +221,8 @@ describe("Browser Integration Tests", () => {
         <title>Title</title>
         <link rel="preconnect" href="https://example.com">
         <script async src="async.js"></script>
-        <link rel="stylesheet" href="styles.css">
         <script src="sync.js"></script>
+        <link rel="stylesheet" href="styles.css">
       `);
 
       const weights = getHeadWeights(head, adapter);
@@ -233,9 +239,7 @@ describe("Browser Integration Tests", () => {
         }
       }
 
-      // This specific ordering should have minimal violations
-      // Note: stylesheet (4) and sync script (5) are close but this is acceptable
-      assert.ok(violations <= 1, `Should have minimal ordering violations, found ${violations}`);
+      assert.strictEqual(violations, 0, `Optimal ordering should have 0 violations, found ${violations}`);
     });
 
     it("should identify suboptimal ordering", () => {
@@ -352,18 +356,14 @@ describe("Browser Integration Tests", () => {
         <meta charset="iso-8859-1">
       `);
 
-      const weights = getHeadWeights(head, adapter);
+      const titles = Array.from(head.querySelectorAll("title"));
       const warnings = getValidationWarnings(head, adapter);
 
       assert.ok(warnings.length > 0, "Should have warnings");
 
-      // Check that warnings have the expected structure
-      warnings.forEach((warning) => {
-        assert.ok(warning.warning, "Should have warning text");
-        // Some warnings have elements array, some have element, some have neither
-        // Just verify the warning object is well-formed
-        assert.ok(typeof warning === "object", "Warning should be an object");
-      });
+      const titleWarning = warnings.find((w) => w.ruleId === "no-duplicate-title");
+      assert.ok(titleWarning, "Should find duplicate title warning");
+      assert.deepStrictEqual(titleWarning.elements, titles, "Duplicate title warning should reference title elements");
     });
   });
 });

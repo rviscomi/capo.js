@@ -324,5 +324,34 @@ describe("analyzer", () => {
       // The important thing is that we can analyze the head and return structured results
       assert.ok(Array.isArray(result.customValidations), "Should return custom validations array");
     });
+
+    it("should fall back to document.location.href for origin trials when pageOrigin is omitted, and skip when null", () => {
+      const json = new TextEncoder().encode(JSON.stringify({ origin: "https://other.example", expiry: 9999999999 }));
+      const buf = new Uint8Array(69 + json.length);
+      new DataView(buf.buffer).setUint32(65, json.length, false);
+      buf.set(json, 69);
+      const token = btoa(String.fromCharCode(...buf));
+
+      const { head } = createDocument(`<meta http-equiv="origin-trial" content="${token}">`);
+
+      const prevDoc = globalThis.document;
+      globalThis.document = /** @type {any} */ ({ location: { href: "https://current.example/page" } });
+      try {
+        const defaultRes = analyzeHead(head, adapter);
+        assert.ok(
+          defaultRes.customValidations.some((v) => v.warnings.some((w) => w.includes("invalid third-party origin"))),
+          "Omitted pageOrigin should fall back to document.location.href",
+        );
+
+        const nullRes = analyzeHead(head, adapter, { pageOrigin: null });
+        assert.strictEqual(
+          nullRes.customValidations.length,
+          0,
+          "Explicit pageOrigin: null should suppress document.location.href fallback",
+        );
+      } finally {
+        globalThis.document = prevDoc;
+      }
+    });
   });
 });

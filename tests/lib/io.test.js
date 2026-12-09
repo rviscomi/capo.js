@@ -167,6 +167,62 @@ describe("IO", () => {
       assert.ok(head.querySelector("title"));
       assert.strictEqual(head.querySelector("title").textContent, "Snippet Test");
     });
+
+    it("should not rewrite <header> tags or match commented <head>", () => {
+      const withHeader = "<html><head><title>T</title></head><body><header>H</header></body></html>";
+      assert.strictEqual(
+        IO.formatStaticHeadHTML(withHeader),
+        "<html><static-head><title>T</title></static-head><body><header>H</header></body></html>",
+      );
+
+      const commented = "<!-- <head> --><title>T</title>";
+      assert.strictEqual(
+        IO.formatStaticHeadHTML(commented),
+        "<static-head><!-- <head> --><title>T</title></static-head>",
+      );
+    });
+  });
+
+  describe("input immutability and null safety", () => {
+    it("should not mutate caller viz or payload objects in logElement", () => {
+      const { document } = createDocument("");
+      const io = new IO(document, new Options(), mockConsole());
+      const viz = { visual: "test", style: "color: red" };
+      const payload = { expiry: "2025-01-01" };
+      io.logElement({
+        viz,
+        weight: 1,
+        element: document.createElement("meta"),
+        isValid: true,
+        customValidations: { payload, warnings: [] },
+      });
+      assert.strictEqual(viz.visual, "test");
+      assert.strictEqual(typeof payload.expiry, "string");
+    });
+
+    it("should round-trip CSS-escaped attribute names and multiline values in stringifyElement, createElementFromSelector, and getLoggableElement", () => {
+      const multilineHtml =
+        '<meta 1leading="a" -1dash="b" http-equiv="Content-Security-Policy" content="\n  Frame-Ancestors \'none\';\n\tReport-Uri /csp;">';
+      const { document } = createDocument(multilineHtml, { useStaticHead: false });
+      const io = new IO(document, new Options(), mockConsole());
+      io.initFromHTML(multilineHtml);
+
+      const staticMeta = io.getHead().querySelector("meta");
+      const liveMeta = document.head.querySelector("meta");
+      assert.strictEqual(io.getLoggableElement(staticMeta), liveMeta);
+
+      const el = document.createElement("meta");
+      el.setAttribute("xml:lang", "en");
+      el.setAttribute("data-foo", "bar");
+      el.setAttribute("data-café", 'line1\nline2\t"quoted"');
+      const selector = `${io.stringifyElement(el)}[\\64 ata-hex="val"]`;
+      const recreated = io.createElementFromSelector(selector);
+      assert.ok(recreated);
+      assert.strictEqual(recreated.getAttribute("xml:lang"), "en");
+      assert.strictEqual(recreated.getAttribute("data-foo"), "bar");
+      assert.strictEqual(recreated.getAttribute("data-hex"), "val");
+      assert.strictEqual(recreated.getAttribute("data-café"), 'line1\nline2\t"quoted"');
+    });
   });
 
   describe("init static fallback", () => {

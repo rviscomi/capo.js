@@ -6,8 +6,7 @@
  */
 
 import { describe } from "node:test";
-import { runAdapterTestSuite } from "../src/adapters/test-suite.js";
-import { testAdapterCompliance } from "@rviscomi/capo.js/adapters";
+import { runAdapterTestSuite, testAdapterCompliance } from "@rviscomi/capo.js/adapters/test-suite";
 import { MyJsxAdapter } from "./my-jsx-adapter.js";
 
 // Hypothetical JSX parser

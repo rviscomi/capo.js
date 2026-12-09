@@ -231,6 +231,104 @@ describe("BrowserAdapter", () => {
       setup();
       assert.deepEqual(adapter.getChildren(null), []);
     });
+
+    it("should return existing child elements for noscript without reparsing", () => {
+      setup();
+      const dom = new JSDOM(
+        `<!DOCTYPE html><html><head><noscript><link rel="stylesheet" href="/a.css"></noscript></head><body></body></html>`,
+      );
+      const noscript = dom.window.document.head.querySelector("noscript");
+      assert.ok(noscript);
+      const children = adapter.getChildren(noscript);
+
+      assert.equal(children.length, 1);
+      assert.ok(noscript.firstElementChild);
+      assert.equal(children[0], noscript.firstElementChild);
+      assert.equal(children[0].parentElement, noscript);
+    });
+
+    it("should parse raw text noscript content in an inert document", () => {
+      setup();
+      // Enable scripting in JSDOM so the HTML parser treats <noscript> as rawtext, matching live browsers
+      const dom = new JSDOM(
+        `<!DOCTYPE html><html><head><noscript><link rel="stylesheet" href="/a.css"><img src="x" onerror="window.__xss=true"></noscript></head><body></body></html>`,
+        { runScripts: "dangerously" },
+      );
+      const doc = dom.window.document;
+      const noscript = doc.head.querySelector("noscript");
+      assert.ok(noscript);
+      assert.equal(noscript.children.length, 0, "Scripting-enabled DOM stores <noscript> content as raw text");
+
+      let createdOnLiveDoc = false;
+      const origCreateElement = doc.createElement.bind(doc);
+      doc.createElement = /** @type {typeof doc.createElement} */ (
+        (/** @type {string} */ tagName, /** @type {any} */ options) => {
+          createdOnLiveDoc = true;
+          return origCreateElement(tagName, options);
+        }
+      );
+
+      const children = adapter.getChildren(noscript);
+
+      assert.equal(createdOnLiveDoc, false, "Should not create elements on the live ownerDocument");
+      assert.equal(dom.window.__xss, undefined, "Inert document must not execute inline event handlers");
+      assert.equal(children.length, 2);
+      assert.equal(adapter.getTagName(children[0]), "link");
+      assert.equal(adapter.getTagName(children[1]), "img");
+      assert.notEqual(children[0].ownerDocument, doc, "Parsed elements must belong to an inert document");
+      assert.equal(children[0].ownerDocument.defaultView, null, "Inert document must have no browsing context");
+
+      // Repeated calls return stable cached references
+      const secondCall = adapter.getChildren(noscript);
+      assert.equal(secondCall[0], children[0]);
+      assert.equal(secondCall[1], children[1]);
+    });
+
+    it("should not double-decode escaped HTML entities inside noscript parsed via DOMParser", () => {
+      setup();
+      const dom = new JSDOM(`<!DOCTYPE html><html><head></head><body></body></html>`);
+      const parsed = new dom.window.DOMParser().parseFromString(
+        `<static-head><noscript>&lt;img src="x"&gt;</noscript></static-head>`,
+        "text/html",
+      );
+      const noscript = parsed.querySelector("noscript");
+      assert.ok(noscript);
+      assert.deepEqual(adapter.getChildren(noscript), []);
+    });
+  });
+
+  describe("getParent and getSiblings", () => {
+    it("should return parent element for child nodes and null for root/null", () => {
+      setup();
+      const dom = new JSDOM(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>T</title></head></html>`);
+      const head = dom.window.document.head;
+      const meta = head.querySelector("meta");
+      assert.equal(adapter.getParent(meta), head);
+      assert.equal(adapter.getParent(dom.window.document.documentElement), null);
+      assert.equal(adapter.getParent(null), null);
+    });
+
+    it("should return sibling elements excluding the node itself", () => {
+      setup();
+      const dom = new JSDOM(
+        `<!DOCTYPE html><html><head><meta charset="utf-8"><title>T</title><link rel="stylesheet" href="/a.css"></head></html>`,
+      );
+      const head = dom.window.document.head;
+      const title = head.querySelector("title");
+      const siblings = adapter.getSiblings(title);
+      assert.equal(siblings.length, 2);
+      assert.equal(adapter.getTagName(siblings[0]), "meta");
+      assert.equal(adapter.getTagName(siblings[1]), "link");
+      assert.deepEqual(adapter.getSiblings(dom.window.document.documentElement), []);
+      assert.deepEqual(adapter.getSiblings(null), []);
+    });
+
+    it("should return empty array when element is the only child", () => {
+      setup();
+      const dom = new JSDOM(`<!DOCTYPE html><html><head><meta charset="utf-8"></head></html>`);
+      const meta = dom.window.document.head.querySelector("meta");
+      assert.deepEqual(adapter.getSiblings(meta), []);
+    });
   });
 
   describe("getLocation", () => {
@@ -238,6 +336,51 @@ describe("BrowserAdapter", () => {
       setup();
       const el = createElement('<meta charset="utf-8">');
       assert.equal(adapter.getLocation(el), null);
+    });
+  });
+
+  describe("getCharacterPosition", () => {
+    it("should return null for null or detached elements", () => {
+      setup();
+      assert.equal(adapter.getCharacterPosition(null), null);
+      const el = createElement('<meta charset="utf-8">');
+      assert.ok(el);
+      const detached = document.createElement("meta");
+      detached.setAttribute("charset", "utf-8");
+      assert.equal(adapter.getCharacterPosition(detached), null);
+    });
+
+    it("should include doctype and measure UTF-8 byte length", () => {
+      setup();
+      const dom = new JSDOM('<!DOCTYPE html><html><head><title>Café 🚀</title><meta charset="utf-8"></head></html>');
+      const meta = dom.window.document.querySelector("meta");
+      const expected = new TextEncoder().encode(
+        '<!DOCTYPE html><html><head><title>Café 🚀</title><meta charset="utf-8">',
+      ).byteLength;
+      assert.equal(adapter.getCharacterPosition(meta), expected);
+    });
+
+    it("should distinguish duplicate identical tags and normalize static-head offsets", () => {
+      setup();
+      const padding = "x".repeat(1100);
+      const dom = new JSDOM(
+        `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${padding}</title><meta charset="utf-8"></head></html>`,
+      );
+      const metas = dom.window.document.querySelectorAll("meta");
+      const firstPos = adapter.getCharacterPosition(metas[0]);
+      const secondPos = adapter.getCharacterPosition(metas[1]);
+      assert.ok(firstPos !== null && firstPos < 100);
+      assert.ok(secondPos !== null && secondPos > 1024);
+
+      const staticDom = new JSDOM(
+        '<!DOCTYPE html><html><static-head><title>Hi</title><meta charset="utf-8"></static-head><body></body></html>',
+      );
+      const staticMeta = staticDom.window.document.querySelector("meta");
+      const liveDom = new JSDOM(
+        '<!DOCTYPE html><html><head><title>Hi</title><meta charset="utf-8"></head><body></body></html>',
+      );
+      const liveMeta = liveDom.window.document.querySelector("meta");
+      assert.equal(adapter.getCharacterPosition(staticMeta), adapter.getCharacterPosition(liveMeta));
     });
   });
 

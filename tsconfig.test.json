@@ -5,8 +5,9 @@
     "declaration": false,
     "declarationDir": null,
     "emitDeclarationOnly": false,
-    "rootDir": "."
+    "rootDir": ".",
+    "types": ["node", "chrome-types"]
   },
   "include": ["src/**/*.js", "tests/**/*.js"],
-  "exclude": ["src/extension/**", "src/web/**", "worker.js"]
+  "exclude": ["src/extension/**", "src/web/**", "src/worker/**"]
 }

@@ -21,6 +21,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Build CJS and type declarations
+        run: npm run prepublishOnly
+
       - name: Run test suite
         run: npm test
 
