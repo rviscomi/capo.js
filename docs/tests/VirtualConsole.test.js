@@ -138,4 +138,13 @@ describe("VirtualConsole", () => {
     const output = virtualConsole.renderLog("%cfoo%cbar", "color: red", "");
     expect(output).toBe('<span class="color-bar-item" style="color: red">foo</span>bar');
   });
+
+  it("should preserve trailing arguments when multiple %c tokens precede a non-string argument", () => {
+    const meta = document.createElement("meta");
+    meta.setAttribute("name", "viewport");
+    const output = virtualConsole.renderLog('[Capo] Invalid "%c" and "%c".', meta, "trailing details");
+    expect(output).toContain("[Capo] Invalid &quot;%c&quot; and &quot;%c&quot;.");
+    expect(output).toContain('<span class="tag">meta</span>');
+    expect(output).toContain("trailing details");
+  });
 });

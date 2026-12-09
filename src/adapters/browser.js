@@ -120,7 +120,7 @@ export class BrowserAdapter extends AdapterInterface {
       if (node.children && node.children.length > 0) {
         return Array.from(node.children);
       }
-      const content = node.textContent || node.innerHTML || "";
+      const content = node.innerHTML || "";
       if (content.trim()) {
         const cached = this.#noscriptCache.get(node);
         if (cached && cached.content === content) {

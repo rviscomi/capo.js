@@ -13,6 +13,8 @@ const ALLOWED_ORIGINS = [
   "https://dash.cloudflare.com",
 ];
 
+const ALLOWED_AUTH_ORIGINS = ["http://localhost:3000", "http://localhost:4321", "https://rviscomi.github.io"];
+
 const MAX_REDIRECTS = 5;
 const MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MB
 const FETCH_TIMEOUT_MS = 10_000;
@@ -27,7 +29,7 @@ function isPrivateIPv4(host) {
   if (parts.length !== 4 || !parts.every((p) => /^\d+$/.test(p))) {
     return false;
   }
-  const [a, b] = parts.map(Number);
+  const [a, b, c] = parts.map(Number);
   return (
     a === 0 ||
     a === 10 ||
@@ -35,13 +37,19 @@ function isPrivateIPv4(host) {
     (a === 100 && b >= 64 && b <= 127) ||
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 0 && (c === 0 || c === 2)) ||
+    (a === 192 && b === 88 && c === 99) ||
     (a === 192 && b === 168) ||
+    (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
+    (a === 203 && b === 0 && c === 113) ||
     a >= 224
   );
 }
 
 /**
  * Check whether an IPv6 host (with or without brackets) is non-public.
+ * Only Global Unicast Addresses (2000::/3) outside special-purpose IETF/documentation/6to4
+ * ranges (2001:0000::/23, 2001:db8::/32, 2002::/16) are treated as public.
  * @param {string} host
  * @returns {boolean}
  */
@@ -50,24 +58,19 @@ function isPrivateIPv6(host) {
     return false;
   }
   const normalized = host.replace(/^\[|\]$/g, "").toLowerCase();
-  return (
-    normalized === "::" ||
-    normalized === "::1" ||
-    normalized.startsWith("fc") ||
-    normalized.startsWith("fd") ||
-    normalized.startsWith("fe8") ||
-    normalized.startsWith("fe9") ||
-    normalized.startsWith("fea") ||
-    normalized.startsWith("feb") ||
-    normalized.startsWith("fec") ||
-    normalized.startsWith("fed") ||
-    normalized.startsWith("fee") ||
-    normalized.startsWith("fef") ||
-    normalized.startsWith("ff") ||
-    normalized.startsWith("64:ff9b:") ||
-    normalized.startsWith("::ffff:") ||
-    /^::[0-9a-f]{1,4}(:[0-9a-f]{1,4})?$/.test(normalized)
-  );
+  if (!/^[23][0-9a-f]{3}:/.test(normalized)) {
+    return true;
+  }
+  if (
+    normalized.startsWith("2001::") ||
+    /^2001:(?:0|[1-9a-f]|[1-9a-f][0-9a-f]|1[0-9a-f]{2}):/.test(normalized) ||
+    normalized === "2001:db8::" ||
+    normalized.startsWith("2001:db8:") ||
+    normalized.startsWith("2002:")
+  ) {
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -110,9 +113,10 @@ function validateTargetUrl(rawUrl) {
  * Read a Response body up to a strict byte limit.
  * @param {Response} response
  * @param {number} maxBytes
+ * @param {AbortSignal} [signal]
  * @returns {Promise<{ text?: string, tooLarge?: boolean }>}
  */
-async function readBoundedText(response, maxBytes) {
+async function readBoundedText(response, maxBytes, signal) {
   const contentLength = response.headers.get("content-length");
   if (contentLength && Number(contentLength) > maxBytes) {
     await response.body?.cancel();
@@ -120,6 +124,7 @@ async function readBoundedText(response, maxBytes) {
   }
 
   if (!response.body) {
+    signal?.throwIfAborted();
     const text = await response.text();
     if (new TextEncoder().encode(text).byteLength > maxBytes) {
       return { tooLarge: true };
@@ -134,6 +139,7 @@ async function readBoundedText(response, maxBytes) {
 
   try {
     while (true) {
+      signal?.throwIfAborted();
       const { done, value } = await reader.read();
       if (done) break;
       totalBytes += value.byteLength;
@@ -204,6 +210,13 @@ async function handleRequest(request, env) {
 
   // Handle OAuth code exchange (/auth)
   if (pathname === "/auth") {
+    if (!ALLOWED_AUTH_ORIGINS.includes(origin)) {
+      return new CorsResponse(origin, JSON.stringify({ error: "Forbidden origin" }), {
+        status: 403,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
     if (request.method !== "POST") {
       return new CorsResponse(origin, JSON.stringify({ error: "Method Not Allowed" }), {
         status: 405,
@@ -242,7 +255,7 @@ async function handleRequest(request, env) {
       } catch {
         parsedRedirect = null;
       }
-      if (!parsedRedirect || !ALLOWED_ORIGINS.includes(parsedRedirect.origin)) {
+      if (!parsedRedirect || parsedRedirect.origin !== origin) {
         return new CorsResponse(origin, JSON.stringify({ error: "Invalid redirect_uri" }), {
           status: 400,
           headers: { "Content-Type": "application/json" },
@@ -312,18 +325,22 @@ async function handleRequest(request, env) {
     return new CorsResponse(origin, "Invalid or disallowed `url` parameter", { status: 400 });
   }
 
+  const timeoutSignal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
   let response;
   try {
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       response = await fetch(currentUrl.toString(), {
         redirect: "manual",
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        signal: timeoutSignal,
       });
 
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get("location");
         await response.body?.cancel();
-        if (!location || hop === MAX_REDIRECTS) {
+        if (!location) {
+          return new CorsResponse(origin, "Invalid redirect response", { status: 502 });
+        }
+        if (hop === MAX_REDIRECTS) {
           return new CorsResponse(origin, "Too many redirects", { status: 502 });
         }
         const nextUrl = validateTargetUrl(new URL(location, currentUrl).toString());
@@ -352,15 +369,16 @@ async function handleRequest(request, env) {
     return new CorsResponse(origin, "Bad response from target", { status: 502 });
   }
 
-  const contentType = (response.headers.get("content-type") || "").toLowerCase();
-  if (contentType && !contentType.startsWith("text/html") && !contentType.startsWith("application/xhtml+xml")) {
+  const rawContentType = (response.headers.get("content-type") || "").toLowerCase();
+  const mediaType = rawContentType.split(";")[0].trim();
+  if (mediaType !== "text/html" && mediaType !== "application/xhtml+xml") {
     await response.body?.cancel();
     return new CorsResponse(origin, "Target did not return HTML", { status: 415 });
   }
 
   let bodyResult;
   try {
-    bodyResult = await readBoundedText(response, MAX_BODY_BYTES);
+    bodyResult = await readBoundedText(response, MAX_BODY_BYTES, timeoutSignal);
   } catch {
     return new CorsResponse(origin, "Fetch error", { status: 502 });
   }
