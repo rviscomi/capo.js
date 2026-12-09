@@ -5,6 +5,22 @@ body {
   background-color: #ccc;
 }
 
+.capo-status {
+  box-sizing: border-box;
+  width: 600px;
+  height: 60px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: system-ui, sans-serif;
+  font-size: 13px;
+  color: #333;
+}
+.capo-status[hidden] {
+  display: none;
+}
+
 .capo-container {
   display: flex;
   align-content: stretch;

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "fs";
 import path from "path";
 import os from "os";
+import { execFileSync } from "child_process";
 import {
   transformManifestForFirefox,
   transformManifestForChrome,
@@ -344,6 +345,77 @@ describe("build-extension", () => {
         // No manifest should be written
         assert.ok(!fs.existsSync(path.join(distDir, "chrome", "manifest.json")));
         assert.ok(!fs.existsSync(path.join(distDir, "firefox", "manifest.json")));
+      });
+
+      it("should exclude dotfiles and README.md from copied extension files", () => {
+        const srcDir = createTestSource({
+          "manifest.json": JSON.stringify({ manifest_version: 3 }),
+          ".DS_Store": "junk",
+          "README.md": "# docs",
+          "images/.DS_Store": "nested junk",
+          "capo.html": "<html></html>",
+        });
+        const distDir = path.join(tmpDir, "dist");
+
+        buildExtension({ src: srcDir, dist: distDir, zip: false });
+
+        assert.ok(!fs.existsSync(path.join(distDir, "chrome", ".DS_Store")));
+        assert.ok(!fs.existsSync(path.join(distDir, "chrome", "README.md")));
+        assert.ok(!fs.existsSync(path.join(distDir, "chrome", "images", ".DS_Store")));
+        assert.ok(fs.existsSync(path.join(distDir, "chrome", "capo.html")));
+        assert.ok(!fs.existsSync(path.join(distDir, "firefox", ".DS_Store")));
+        assert.ok(!fs.existsSync(path.join(distDir, "firefox", "README.md")));
+        assert.ok(!fs.existsSync(path.join(distDir, "firefox", "images", ".DS_Store")));
+        assert.ok(fs.existsSync(path.join(distDir, "firefox", "capo.html")));
+      });
+
+      it("should zip safely when dist path contains spaces", () => {
+        const srcDir = createTestSource({
+          "manifest.json": JSON.stringify({ manifest_version: 3, name: "Test" }),
+          "capo.html": "<html></html>",
+        });
+        const distDir = path.join(tmpDir, "dist with spaces");
+
+        buildExtension({ src: srcDir, dist: distDir, zip: true });
+
+        assert.ok(fs.existsSync(path.join(distDir, "chrome.zip")));
+        assert.ok(fs.existsSync(path.join(distDir, "firefox.zip")));
+      });
+
+      it("should remove stale zip entries with -FS and exclude .DS_Store from dist zips", () => {
+        const srcDir = createTestSource({
+          "manifest.json": JSON.stringify({ manifest_version: 3, name: "Test" }),
+          "capo.html": "<html></html>",
+          "stale.txt": "old",
+        });
+        const distDir = path.join(tmpDir, "dist");
+
+        buildExtension({ src: srcDir, dist: distDir, zip: true });
+
+        // Simulate stale file deleted from src & dist, plus an OS-generated .DS_Store inside dist
+        fs.unlinkSync(path.join(srcDir, "stale.txt"));
+        fs.unlinkSync(path.join(distDir, "chrome", "stale.txt"));
+        fs.unlinkSync(path.join(distDir, "firefox", "stale.txt"));
+        fs.writeFileSync(path.join(distDir, "chrome", ".DS_Store"), "finder-junk");
+        fs.writeFileSync(path.join(distDir, "firefox", ".DS_Store"), "finder-junk");
+
+        buildExtension({ src: srcDir, dist: distDir, zip: true });
+
+        const chromeEntries = execFileSync("unzip", ["-Z1", path.join(distDir, "chrome.zip")], { encoding: "utf8" });
+        const firefoxEntries = execFileSync("unzip", ["-Z1", path.join(distDir, "firefox.zip")], { encoding: "utf8" });
+        assert.ok(!chromeEntries.includes("stale.txt"));
+        assert.ok(!chromeEntries.includes(".DS_Store"));
+        assert.ok(!firefoxEntries.includes("stale.txt"));
+        assert.ok(!firefoxEntries.includes(".DS_Store"));
+      });
+
+      it("should throw when zip packaging fails instead of swallowing the error", () => {
+        const srcDir = createTestSource({});
+        const distDir = path.join(tmpDir, "dist");
+
+        assert.throws(() => {
+          buildExtension({ src: srcDir, dist: distDir, zip: true });
+        });
       });
     });
   });

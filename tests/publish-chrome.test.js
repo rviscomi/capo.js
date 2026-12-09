@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { getConfig, uploadPackage, publishItem, main } from "../scripts/publish-chrome.js";
+import { getConfig, getAccessToken, uploadPackage, publishItem, main } from "../scripts/publish-chrome.js";
 
 const VALID_ENV = {
   CHROME_CLIENT_ID: "test-client-id",
@@ -280,6 +280,71 @@ describe("publish-chrome", () => {
 
       await assert.rejects(() => publishItem("token-123", config), {
         message: /Publish failed \(HTTP 400\)/,
+      });
+    });
+
+    it("surfaces HTTP status and raw body when API returns non-JSON error (e.g. HTML 502)", async () => {
+      const config = getConfig(VALID_ENV);
+      globalThis.fetch = async () =>
+        /** @type {Response} */ ({
+          ok: false,
+          status: 502,
+          text: async () => "<html>Bad Gateway</html>",
+        });
+
+      await assert.rejects(() => publishItem("token-123", config), {
+        message: /Publish failed \(HTTP 502\): <html>Bad Gateway<\/html>/,
+      });
+    });
+
+    it("trims and URL-encodes publisherId and extensionId in config URLs", () => {
+      const config = getConfig({
+        ...VALID_ENV,
+        CHROME_PUBLISHER_ID: " pub-123 \n",
+        CHROME_EXTENSION_ID: " ext/456 ",
+      });
+      assert.equal(config.itemPath, "publishers/pub-123/items/ext%2F456");
+    });
+
+    it("rejects whitespace-only required env vars", () => {
+      assert.throws(() => getConfig({ ...VALID_ENV, CHROME_PUBLISHER_ID: "   \n" }), {
+        message: /CHROME_PUBLISHER_ID/,
+      });
+    });
+
+    it("throws when OAuth response omits access_token or returns non-JSON 200", async () => {
+      const config = getConfig(VALID_ENV);
+      globalThis.fetch = async () => createJsonResponse({ token_type: "Bearer" });
+      await assert.rejects(() => getAccessToken(config), {
+        message: /missing access_token/,
+      });
+
+      globalThis.fetch = async () =>
+        /** @type {Response} */ ({
+          ok: true,
+          status: 200,
+          text: async () => "not-json",
+        });
+      await assert.rejects(() => publishItem("token-123", config), {
+        message: /Expected JSON response/,
+      });
+    });
+
+    it("rejects whitespace-only access_token and empty 200 response bodies", async () => {
+      const config = getConfig(VALID_ENV);
+      globalThis.fetch = async () => createJsonResponse({ access_token: "   \t\n" });
+      await assert.rejects(() => getAccessToken(config), {
+        message: /missing access_token/,
+      });
+
+      globalThis.fetch = async () =>
+        /** @type {Response} */ ({
+          ok: true,
+          status: 200,
+          text: async () => "",
+        });
+      await assert.rejects(() => publishItem("token-123", config), {
+        message: /Expected JSON response, got: \(empty body\)/,
       });
     });
   });
