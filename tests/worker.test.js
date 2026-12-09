@@ -90,7 +90,10 @@ test("Worker - /auth endpoint", async (t) => {
 
   await t.test("exchanges code for token using env DEV client ID", async () => {
     const originalFetch = globalThis.fetch;
-    let fetchedUrl, fetchedOptions;
+    /** @type {string | URL | Request | undefined} */
+    let fetchedUrl;
+    /** @type {RequestInit | undefined} */
+    let fetchedOptions;
     globalThis.fetch = async (url, options) => {
       fetchedUrl = url;
       fetchedOptions = options;
@@ -123,6 +126,7 @@ test("Worker - /auth endpoint", async (t) => {
       const data = await response.json();
       assert.equal(data.access_token, "dev_secret_token");
       assert.equal(fetchedUrl, "https://github.com/login/oauth/access_token");
+      assert.ok(fetchedOptions && typeof fetchedOptions.body === "string");
       assert.deepEqual(JSON.parse(fetchedOptions.body), {
         client_id: "dev_client_123",
         client_secret: "dev_secret_456",
@@ -136,6 +140,7 @@ test("Worker - /auth endpoint", async (t) => {
 
   await t.test("exchanges code for token using env PROD client ID", async () => {
     const originalFetch = globalThis.fetch;
+    /** @type {RequestInit | undefined} */
     let fetchedOptions;
     globalThis.fetch = async (url, options) => {
       fetchedOptions = options;
@@ -166,6 +171,7 @@ test("Worker - /auth endpoint", async (t) => {
       const response = await worker.fetch(request, env);
       assert.equal(response.status, 200);
       assert.equal(response.headers.get("Access-Control-Allow-Origin"), "https://rviscomi.github.io");
+      assert.ok(fetchedOptions && typeof fetchedOptions.body === "string");
       assert.deepEqual(JSON.parse(fetchedOptions.body), {
         client_id: "prod_client_123",
         client_secret: "prod_secret_456",

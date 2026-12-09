@@ -535,6 +535,7 @@ describe("validation.js", () => {
   });
 
   describe("validateOriginTrial", () => {
+    /** @param {Record<string, any>} payload */
     function createTestToken(payload) {
       const jsonStr = JSON.stringify(payload);
       const jsonBuf = new TextEncoder().encode(jsonStr);
@@ -560,7 +561,7 @@ describe("validation.js", () => {
 
       // When pageOrigin differs from token origin, warning is emitted
       const invalidRes = getCustomValidations(element, adapter, null, "https://rviscomi.github.io");
-      assert.ok(invalidRes.warnings.some((w) => w.includes("invalid third-party origin")));
+      assert.ok(invalidRes.warnings?.some((w) => w.includes("invalid third-party origin")));
     });
 
     it("should allow subdomain origin trial token when isSubdomain is true and page is a subdomain", () => {
@@ -584,7 +585,7 @@ describe("validation.js", () => {
       });
       const element = createElement(`<meta http-equiv="origin-trial" content="${token}">`);
       const res = getCustomValidations(element, adapter, null, "https://example.com");
-      assert.ok(res.warnings.some((w) => w.includes("invalid third-party origin")));
+      assert.ok(res.warnings?.some((w) => w.includes("invalid third-party origin")));
     });
 
     it("should still warn for expired tokens even when pageOrigin matches", () => {
@@ -596,7 +597,7 @@ describe("validation.js", () => {
       });
       const element = createElement(`<meta http-equiv="origin-trial" content="${expiredToken}">`);
       const res = getCustomValidations(element, adapter, null, "https://rviscomi.dev");
-      assert.ok(res.warnings.some((w) => w.includes("expired")));
+      assert.ok(res.warnings?.some((w) => w.includes("expired")));
     });
   });
 

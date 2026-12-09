@@ -17,14 +17,15 @@
   "homepage": "https://rviscomi.github.io/capo.js/",
   "files": [
     "src",
-    "dist",
-    "!dist/*.zip",
-    "!dist/chrome",
-    "!dist/firefox"
+    "!src/extension",
+    "!src/web",
+    "!src/worker",
+    "dist/cjs",
+    "dist/types"
   ],
   "type": "module",
-  "main": "dist/index.cjs",
-  "module": "src/index.js",
+  "main": "./dist/cjs/index.js",
+  "module": "./src/index.js",
   "types": "./dist/types/index.d.ts",
   "alias": {
     "@rviscomi/capo.js": "./src/index.js",
@@ -34,44 +35,84 @@
   },
   "exports": {
     ".": {
-      "types": "./dist/types/index.d.ts",
-      "import": "./src/index.js",
-      "require": "./dist/index.cjs"
+      "import": {
+        "types": "./dist/types/index.d.ts",
+        "default": "./src/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      }
     },
     "./adapters": {
-      "types": "./dist/types/adapters/index.d.ts",
-      "import": "./src/adapters/index.js",
-      "require": "./dist/adapters/index.cjs"
+      "import": {
+        "types": "./dist/types/adapters/index.d.ts",
+        "default": "./src/adapters/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/adapters/index.d.ts",
+        "default": "./dist/cjs/adapters/index.js"
+      }
     },
     "./adapters/browser": {
-      "types": "./dist/types/adapters/browser.d.ts",
-      "import": "./src/adapters/browser.js",
-      "require": "./dist/adapters/browser.cjs"
+      "import": {
+        "types": "./dist/types/adapters/browser.d.ts",
+        "default": "./src/adapters/browser.js"
+      },
+      "require": {
+        "types": "./dist/cjs/adapters/browser.d.ts",
+        "default": "./dist/cjs/adapters/browser.js"
+      }
     },
     "./rules": {
-      "types": "./dist/types/lib/rules.d.ts",
-      "import": "./src/lib/rules.js",
-      "require": "./dist/lib/rules.cjs"
+      "import": {
+        "types": "./dist/types/lib/rules.d.ts",
+        "default": "./src/lib/rules.js"
+      },
+      "require": {
+        "types": "./dist/cjs/lib/rules.d.ts",
+        "default": "./dist/cjs/lib/rules.js"
+      }
     },
     "./validation": {
-      "types": "./dist/types/lib/validation.d.ts",
-      "import": "./src/lib/validation.js",
-      "require": "./dist/lib/validation.cjs"
+      "import": {
+        "types": "./dist/types/lib/validation.d.ts",
+        "default": "./src/lib/validation.js"
+      },
+      "require": {
+        "types": "./dist/cjs/lib/validation.d.ts",
+        "default": "./dist/cjs/lib/validation.js"
+      }
     },
     "./lib/io": {
-      "types": "./dist/types/lib/io.d.ts",
-      "import": "./src/lib/io.js",
-      "require": "./dist/lib/io.cjs"
+      "import": {
+        "types": "./dist/types/lib/io.d.ts",
+        "default": "./src/lib/io.js"
+      },
+      "require": {
+        "types": "./dist/cjs/lib/io.d.ts",
+        "default": "./dist/cjs/lib/io.js"
+      }
     },
     "./lib/options": {
-      "types": "./dist/types/lib/options.d.ts",
-      "import": "./src/lib/options.js",
-      "require": "./dist/lib/options.cjs"
+      "import": {
+        "types": "./dist/types/lib/options.d.ts",
+        "default": "./src/lib/options.js"
+      },
+      "require": {
+        "types": "./dist/cjs/lib/options.d.ts",
+        "default": "./dist/cjs/lib/options.js"
+      }
     },
     "./adapters/test-suite": {
-      "types": "./dist/types/adapters/test-suite.d.ts",
-      "import": "./src/adapters/test-suite.js",
-      "require": "./dist/adapters/test-suite.cjs"
+      "import": {
+        "types": "./dist/types/adapters/test-suite.d.ts",
+        "default": "./src/adapters/test-suite.js"
+      },
+      "require": {
+        "types": "./dist/cjs/adapters/test-suite.d.ts",
+        "default": "./dist/cjs/adapters/test-suite.js"
+      }
     }
   },
   "directories": {
@@ -93,11 +134,12 @@
     "typecheck": "tsc --noEmit",
     "typecheck:ext": "tsc --noEmit -p tsconfig.extension.json",
     "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
-    "build:types": "tsc -p tsconfig.json",
+    "build:types": "node -e \"import('fs').then(fs => fs.rmSync('dist/types', { recursive: true, force: true }))\" && tsc -p tsconfig.json",
     "watch": "parcel watch",
     "build": "npm run build:cjs && npm run build:types && parcel build && node scripts/build-extension.js",
+    "prepublishOnly": "npm run build:cjs && npm run build:types",
     "package:source": "mkdir -p dist && git archive --format=zip -o dist/source.zip HEAD -- . ':!.github'",
-    "build:cjs": "esbuild src/index.js src/analyzer.js src/adapters/adapter.js src/adapters/index.js src/adapters/browser.js src/lib/rules.js src/lib/validation.js src/lib/io.js src/lib/options.js src/lib/colors.js src/adapters/test-suite.js --bundle --platform=node --format=cjs --outdir=dist --out-extension:.js=.cjs",
+    "build:cjs": "node scripts/build-cjs.js && tsc -p tsconfig.json --declarationDir dist/cjs",
     "test": "node --test tests/*.test.js tests/**/*.test.js",
     "test:watch": "node --test --watch tests/*.test.js tests/**/*.test.js",
     "test:coverage": "node --test --experimental-test-coverage tests/*.test.js tests/**/*.test.js",
