@@ -340,6 +340,20 @@ describe("HTML spec validation rules", () => {
       assert.strictEqual(hasValidationWarning(legacyEl, adapter), true);
       assert.ok((getCustomValidations(legacyEl, adapter).warnings || []).some((w) => w.includes("no-referrer")));
 
+      const legacyDefaultEl = createElement('<meta name="referrer" content="default">');
+      assert.strictEqual(hasValidationWarning(legacyDefaultEl, adapter), true);
+      assert.ok(
+        (getCustomValidations(legacyDefaultEl, adapter).warnings || []).some((w) =>
+          w.includes("strict-origin-when-cross-origin"),
+        ),
+      );
+
+      const paddedEl = createElement('<meta name="referrer" content=" origin ">');
+      assert.strictEqual(hasValidationWarning(paddedEl, adapter), true);
+      assert.ok(
+        (getCustomValidations(paddedEl, adapter).warnings || []).some((w) => w.includes("Unsupported referrer")),
+      );
+
       const invalidEl = createElement('<meta name="referrer" content="bogus-policy">');
       assert.strictEqual(hasValidationWarning(invalidEl, adapter), true);
       assert.ok(
@@ -503,6 +517,17 @@ describe("HTML spec validation rules", () => {
         '<link rel="preconnect dns-prefetch" href="https://cdn.example.com" crossorigin>',
       );
       assert.strictEqual(hasValidationWarning(combinedPreconnectDns, adapter), false);
+
+      const combinedPrefetchDns = createElement(
+        '<link rel="dns-prefetch prefetch" href="https://cdn.example.com/a.js" crossorigin>',
+      );
+      assert.strictEqual(hasValidationWarning(combinedPrefetchDns, adapter), false);
+
+      const whitespaceHrefLink = createElement('<link rel="stylesheet" href="   ">');
+      assert.strictEqual(hasValidationWarning(whitespaceHrefLink, adapter), true);
+      assert.ok(
+        (getCustomValidations(whitespaceHrefLink, adapter).warnings || []).some((w) => w.includes("whitespace-only")),
+      );
     });
   });
 

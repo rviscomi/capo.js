@@ -155,7 +155,7 @@ export const VALID_MODULEPRELOAD_AS_DESTINATIONS = new Set([...SCRIPT_LIKE_DESTI
  */
 function hasNonEmptyHref(element, adapter) {
   const href = adapter.getAttribute(element, "href");
-  return Boolean(href && href.trim() !== "");
+  return href !== null && href !== "";
 }
 
 /**
@@ -177,7 +177,13 @@ export function isEffectivePreload(element, adapter, relTokens = getRelTokens(el
     if (asLower === undefined || asLower === "") {
       return true;
     }
-    return VALID_MODULEPRELOAD_AS_DESTINATIONS.has(asLower);
+    if (VALID_MODULEPRELOAD_AS_DESTINATIONS.has(asLower)) {
+      return true;
+    }
+    // Per WHATWG HTML §4.6.8.12: known non-module preload destinations (e.g. "image", "font")
+    // put `as` in that state and fail step 3 without fetching; unknown keywords map to "no state"
+    // and default to "script".
+    return !VALID_PRELOAD_AS_DESTINATIONS.has(asLower);
   }
 
   if (relTokens.includes("preload")) {

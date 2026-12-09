@@ -110,6 +110,7 @@ function validateTargetUrl(rawUrl) {
 }
 
 const WORKER_RAWTEXT_TAGS = new Set(["script", "style", "title", "textarea", "xmp"]);
+const MAX_TRACKED_TAG_NAME_LEN = 12;
 
 /**
  * @param {string} ch
@@ -128,44 +129,26 @@ function isWorkerAsciiAlpha(code) {
 }
 
 /**
- * Scan an HTML tag's attribute list per WHATWG tokenization states (§13.2.5.32–38)
- * and return the index of its closing `>`, or `-1` if not yet closed.
+ * Locate the end of an HTML comment (`-->` or `--!>` per WHATWG §13.2.5.52) starting at `from`.
+ * Returns the index immediately after `>`, or `-1` if not yet closed.
  *
  * @param {string} html
- * @param {number} start
+ * @param {number} from
  * @returns {number}
  */
-function findWorkerTagEnd(html, start) {
+function findWorkerCommentEnd(html, from) {
   const len = html.length;
-  // 0 = before attr name, 1 = attr name, 2 = after attr name, 3 = before attr value, 4 = unquoted value
-  let state = 0;
-  for (let i = start; i < len; i++) {
-    const ch = html[i];
-    if (state === 0) {
-      if (ch === ">") return i;
-      if (!isWorkerTagWhitespace(ch) && ch !== "/") state = 1;
-    } else if (state === 1) {
-      if (ch === ">") return i;
-      if (ch === "=") state = 3;
-      else if (isWorkerTagWhitespace(ch) || ch === "/") state = 2;
-    } else if (state === 2) {
-      if (ch === ">") return i;
-      if (ch === "=") state = 3;
-      else if (!isWorkerTagWhitespace(ch) && ch !== "/") state = 1;
-    } else if (state === 3) {
-      if (ch === ">") return i;
-      if (ch === '"' || ch === "'") {
-        const closeQuote = html.indexOf(ch, i + 1);
-        if (closeQuote === -1) return -1;
-        i = closeQuote;
-        state = 0;
-      } else if (!isWorkerTagWhitespace(ch)) {
-        state = 4;
-      }
-    } else {
-      if (ch === ">") return i;
-      if (isWorkerTagWhitespace(ch)) state = 0;
+  let searchFrom = from;
+  while (searchFrom < len) {
+    const idx = html.indexOf("--", searchFrom);
+    if (idx === -1) return -1;
+    if (idx + 2 < len && html[idx + 2] === ">") {
+      return idx + 3;
     }
+    if (idx + 3 < len && html[idx + 2] === "!" && html[idx + 3] === ">") {
+      return idx + 4;
+    }
+    searchFrom = idx + 1;
   }
   return -1;
 }
@@ -174,9 +157,14 @@ function findWorkerTagEnd(html, start) {
  * @typedef {Object} HeadScannerState
  * @property {string[]} completed
  * @property {string} buf
+ * @property {"data" | "comment" | "decl" | "tagName" | "tagAttr" | "raw"} mode
  * @property {number} templateDepth
- * @property {boolean} inComment
  * @property {string} rawTag
+ * @property {boolean} closingRaw
+ * @property {boolean} tagIsClose
+ * @property {string} tagName
+ * @property {number} tagAttrState
+ * @property {string} quoteChar
  */
 
 /**
@@ -186,15 +174,21 @@ function createHeadScannerState() {
   return {
     completed: [],
     buf: "",
+    mode: "data",
     templateDepth: 0,
-    inComment: false,
     rawTag: "",
+    closingRaw: false,
+    tagIsClose: false,
+    tagName: "",
+    tagAttrState: 0,
+    quoteChar: "",
   };
 }
 
 /**
  * Flush `count` already-scanned characters from `state.buf` into `state.completed`
- * so `state.buf` stays small and avoids quadratic V8 ConsString flattening across chunks.
+ * so `state.buf` stays bounded and avoids quadratic V8 ConsString flattening or
+ * repeated tag rescanning across chunks.
  *
  * @param {HeadScannerState} state
  * @param {number} count
@@ -204,6 +198,64 @@ function flushHeadScannerPrefix(state, count) {
     state.completed.push(state.buf.slice(0, count));
     state.buf = state.buf.slice(count);
   }
+}
+
+/**
+ * Advance through an open tag's attribute list (or closing tag tail) using persisted
+ * WHATWG attribute state (`state.tagAttrState`, `state.quoteChar`) so a multi-megabyte
+ * unclosed tag is never rescanned from its start.
+ *
+ * @param {HeadScannerState} state
+ * @param {number} startPos
+ * @returns {number} - Index in `state.buf` immediately after `>`, or `-1` if still open
+ */
+function consumeWorkerTagAttrs(state, startPos) {
+  const html = state.buf;
+  const len = html.length;
+  let i = startPos;
+
+  while (i < len) {
+    if (state.quoteChar) {
+      const closeQuote = html.indexOf(state.quoteChar, i);
+      if (closeQuote === -1) {
+        flushHeadScannerPrefix(state, len);
+        return -1;
+      }
+      state.quoteChar = "";
+      state.tagAttrState = 0;
+      i = closeQuote + 1;
+      continue;
+    }
+
+    const ch = html[i];
+    const attrState = state.tagAttrState;
+    if (attrState === 0) {
+      if (ch === ">") return i + 1;
+      if (!isWorkerTagWhitespace(ch) && ch !== "/") state.tagAttrState = 1;
+    } else if (attrState === 1) {
+      if (ch === ">") return i + 1;
+      if (ch === "=") state.tagAttrState = 3;
+      else if (isWorkerTagWhitespace(ch) || ch === "/") state.tagAttrState = 2;
+    } else if (attrState === 2) {
+      if (ch === ">") return i + 1;
+      if (ch === "=") state.tagAttrState = 3;
+      else if (!isWorkerTagWhitespace(ch) && ch !== "/") state.tagAttrState = 1;
+    } else if (attrState === 3) {
+      if (ch === ">") return i + 1;
+      if (ch === '"' || ch === "'") {
+        state.quoteChar = ch;
+      } else if (!isWorkerTagWhitespace(ch)) {
+        state.tagAttrState = 4;
+      }
+    } else {
+      if (ch === ">") return i + 1;
+      if (isWorkerTagWhitespace(ch)) state.tagAttrState = 0;
+    }
+    i++;
+  }
+
+  flushHeadScannerPrefix(state, len);
+  return -1;
 }
 
 /**
@@ -238,16 +290,22 @@ function consumeWorkerRawText(state, startPos, isFinal) {
       const boundary = html[afterName];
       if (boundary === ">") {
         state.rawTag = "";
+        state.mode = "data";
         return afterName + 1;
       }
       if (boundary === "/" || isWorkerTagWhitespace(boundary)) {
-        const closeGt = findWorkerTagEnd(html, afterName);
-        if (closeGt === -1) {
-          flushHeadScannerPrefix(state, isFinal ? len : closeStart);
+        state.mode = "tagAttr";
+        state.closingRaw = true;
+        state.tagAttrState = 0;
+        state.quoteChar = "";
+        const closeEnd = consumeWorkerTagAttrs(state, afterName);
+        if (closeEnd === -1) {
           return -1;
         }
+        state.closingRaw = false;
         state.rawTag = "";
-        return closeGt + 1;
+        state.mode = "data";
+        return closeEnd;
       }
     }
     searchFrom = nameStart;
@@ -258,9 +316,50 @@ function consumeWorkerRawText(state, startPos, isFinal) {
 }
 
 /**
+ * Complete a fully-scanned non-raw-closing tag at index `openEnd` in `state.buf`.
+ * Returns the truncated HTML document if `</head>` closed at top level, `null` to
+ * stop (waiting for more input inside a rawtext block), or a non-negative next `pos`.
+ *
+ * @param {HeadScannerState} state
+ * @param {number} openEnd
+ * @param {boolean} isFinal
+ * @returns {{ truncated?: string, nextPos: number }}
+ */
+function finishWorkerTag(state, openEnd, isFinal) {
+  const tagLower = state.tagName;
+  const isClose = state.tagIsClose;
+  state.tagName = "";
+  state.mode = "data";
+
+  if (!isClose && WORKER_RAWTEXT_TAGS.has(tagLower)) {
+    state.mode = "raw";
+    state.rawTag = tagLower;
+    const rawEnd = consumeWorkerRawText(state, openEnd, isFinal);
+    return { nextPos: rawEnd };
+  }
+
+  if (tagLower === "template") {
+    if (isClose) {
+      if (state.templateDepth > 0) state.templateDepth--;
+    } else {
+      state.templateDepth++;
+    }
+    return { nextPos: openEnd };
+  }
+
+  if (isClose && tagLower === "head" && state.templateDepth === 0) {
+    state.completed.push(state.buf.slice(0, openEnd), "<body></body></html>");
+    state.buf = "";
+    return { truncated: state.completed.join(""), nextPos: -1 };
+  }
+
+  return { nextPos: openEnd };
+}
+
+/**
  * Append `chunk` and incrementally scan for a complete closing `</head>` tag (outside comments,
- * rawtext/RCDATA elements, `<template>`, and quoted attribute values) without rescanning or
- * flattening previously processed chunks.
+ * rawtext/RCDATA elements, `<template>`, and quoted attribute values) in strict O(N) time
+ * across arbitrary chunk boundaries.
  *
  * @param {HeadScannerState} state
  * @param {string} chunk
@@ -274,21 +373,64 @@ function advanceHeadCloseScanner(state, chunk, isFinal) {
 
   let pos = 0;
 
-  if (state.inComment) {
-    const closeComment = state.buf.indexOf("-->");
-    if (closeComment === -1) {
-      flushHeadScannerPrefix(state, isFinal ? state.buf.length : Math.max(0, state.buf.length - 2));
+  if (state.mode === "comment") {
+    const commentEnd = findWorkerCommentEnd(state.buf, 0);
+    if (commentEnd === -1) {
+      flushHeadScannerPrefix(state, isFinal ? state.buf.length : Math.max(0, state.buf.length - 3));
       return null;
     }
-    state.inComment = false;
-    pos = closeComment + 3;
-  }
-
-  if (state.rawTag) {
-    pos = consumeWorkerRawText(state, pos, isFinal);
-    if (pos === -1) {
+    state.mode = "data";
+    pos = commentEnd;
+  } else if (state.mode === "decl") {
+    const gt = state.buf.indexOf(">");
+    if (gt === -1) {
+      flushHeadScannerPrefix(state, state.buf.length);
       return null;
     }
+    state.mode = "data";
+    pos = gt + 1;
+  } else if (state.mode === "tagName") {
+    const html = state.buf;
+    const len = html.length;
+    let i = 0;
+    while (i < len) {
+      const c = html[i];
+      if (c === ">" || c === "/" || isWorkerTagWhitespace(c)) break;
+      if (state.tagName.length <= MAX_TRACKED_TAG_NAME_LEN) {
+        state.tagName += c.toLowerCase();
+      }
+      i++;
+    }
+    if (i >= len) {
+      flushHeadScannerPrefix(state, len);
+      return null;
+    }
+    state.mode = "tagAttr";
+    state.tagAttrState = 0;
+    state.quoteChar = "";
+    const openEnd = consumeWorkerTagAttrs(state, i);
+    if (openEnd === -1) return null;
+    const result = finishWorkerTag(state, openEnd, isFinal);
+    if (result.truncated !== undefined) return result.truncated;
+    if (result.nextPos === -1) return null;
+    pos = result.nextPos;
+  } else if (state.mode === "tagAttr") {
+    const openEnd = consumeWorkerTagAttrs(state, 0);
+    if (openEnd === -1) return null;
+    if (state.closingRaw) {
+      state.closingRaw = false;
+      state.rawTag = "";
+      state.mode = "data";
+      pos = openEnd;
+    } else {
+      const result = finishWorkerTag(state, openEnd, isFinal);
+      if (result.truncated !== undefined) return result.truncated;
+      if (result.nextPos === -1) return null;
+      pos = result.nextPos;
+    }
+  } else if (state.mode === "raw") {
+    pos = consumeWorkerRawText(state, 0, isFinal);
+    if (pos === -1) return null;
   }
 
   const html = state.buf;
@@ -321,22 +463,23 @@ function advanceHeadCloseScanner(state, chunk, isFinal) {
           pos = lt + 6;
           continue;
         }
-        const closeComment = html.indexOf("-->", lt + 4);
-        if (closeComment === -1) {
+        const commentEnd = findWorkerCommentEnd(html, lt + 4);
+        if (commentEnd === -1) {
           if (isFinal) {
             flushHeadScannerPrefix(state, len);
             return null;
           }
-          state.inComment = true;
-          flushHeadScannerPrefix(state, Math.max(lt + 4, len - 2));
+          state.mode = "comment";
+          flushHeadScannerPrefix(state, Math.max(lt + 4, len - 3));
           return null;
         }
-        pos = closeComment + 3;
+        pos = commentEnd;
         continue;
       }
       const declGt = html.indexOf(">", lt + 2);
       if (declGt === -1) {
-        flushHeadScannerPrefix(state, isFinal ? len : lt);
+        state.mode = "decl";
+        flushHeadScannerPrefix(state, len);
         return null;
       }
       pos = declGt + 1;
@@ -346,7 +489,8 @@ function advanceHeadCloseScanner(state, chunk, isFinal) {
     if (next === "?") {
       const piGt = html.indexOf(">", lt + 2);
       if (piGt === -1) {
-        flushHeadScannerPrefix(state, isFinal ? len : lt);
+        state.mode = "decl";
+        flushHeadScannerPrefix(state, len);
         return null;
       }
       pos = piGt + 1;
@@ -370,46 +514,29 @@ function advanceHeadCloseScanner(state, chunk, isFinal) {
       if (c === ">" || c === "/" || isWorkerTagWhitespace(c)) break;
       nameEnd++;
     }
+
+    state.tagIsClose = isClose;
+    state.tagName = html.slice(nameStart, Math.min(nameEnd, nameStart + MAX_TRACKED_TAG_NAME_LEN + 1)).toLowerCase();
+
     if (nameEnd >= len) {
-      flushHeadScannerPrefix(state, isFinal ? len : lt);
+      state.mode = "tagName";
+      flushHeadScannerPrefix(state, len);
       return null;
     }
 
-    const tagGt = findWorkerTagEnd(html, nameEnd);
-    if (tagGt === -1) {
-      flushHeadScannerPrefix(state, isFinal ? len : lt);
+    state.mode = "tagAttr";
+    state.closingRaw = false;
+    state.tagAttrState = 0;
+    state.quoteChar = "";
+    const openEnd = consumeWorkerTagAttrs(state, nameEnd);
+    if (openEnd === -1) {
       return null;
     }
 
-    const openEnd = tagGt + 1;
-    const tagLower = html.slice(nameStart, nameEnd).toLowerCase();
-
-    if (!isClose && WORKER_RAWTEXT_TAGS.has(tagLower)) {
-      state.rawTag = tagLower;
-      pos = consumeWorkerRawText(state, openEnd, isFinal);
-      if (pos === -1) {
-        return null;
-      }
-      continue;
-    }
-
-    if (tagLower === "template") {
-      if (isClose) {
-        if (state.templateDepth > 0) state.templateDepth--;
-      } else {
-        state.templateDepth++;
-      }
-      pos = openEnd;
-      continue;
-    }
-
-    if (isClose && tagLower === "head" && state.templateDepth === 0) {
-      state.completed.push(html.slice(0, openEnd), "<body></body></html>");
-      state.buf = "";
-      return state.completed.join("");
-    }
-
-    pos = openEnd;
+    const result = finishWorkerTag(state, openEnd, isFinal);
+    if (result.truncated !== undefined) return result.truncated;
+    if (result.nextPos === -1) return null;
+    pos = result.nextPos;
   }
 
   flushHeadScannerPrefix(state, len);

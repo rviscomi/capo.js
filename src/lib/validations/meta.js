@@ -26,7 +26,7 @@ const VALID_REFERRER_POLICIES = new Set([
 /** @type {Record<string, string>} */
 const LEGACY_REFERRER_POLICIES = {
   never: "no-referrer",
-  default: "no-referrer-when-downgrade",
+  default: "strict-origin-when-cross-origin",
   always: "unsafe-url",
   "origin-when-crossorigin": "origin-when-cross-origin",
 };
@@ -68,7 +68,7 @@ function initiatesSubresourceFetch(element, adapter) {
       return true;
     }
     const href = adapter.getAttribute(element, "href");
-    if (!href || href.trim() === "") {
+    if (href === null || href === "") {
       return false;
     }
     return relTokens.some((token) => token !== "preload" && token !== "modulepreload" && FETCHING_LINK_RELS.has(token));
@@ -238,7 +238,7 @@ export function validateMeta(element, adapter, parentElement = null) {
   if (nameLower === "referrer") {
     if (hasContent) {
       const rawPolicy = adapter.getAttribute(element, "content") || "";
-      const policy = rawPolicy.trim().toLowerCase();
+      const policy = rawPolicy.toLowerCase();
       if (policy in LEGACY_REFERRER_POLICIES) {
         warnings.push(
           `The referrer policy "${rawPolicy}" is obsolete. Use "${LEGACY_REFERRER_POLICIES[policy]}" instead.`,

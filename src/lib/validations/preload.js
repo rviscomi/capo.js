@@ -6,6 +6,20 @@ import { getRelTokens, getScriptKind } from "../rules.js";
  */
 
 /**
+ * Normalize a `<link>` element's `crossorigin` attribute per WHATWG CORS settings attribute (§2.5.4).
+ * @param {any} element
+ * @param {AdapterInterface} adapter
+ * @returns {"none" | "anonymous" | "use-credentials"}
+ */
+function getCrossoriginMode(element, adapter) {
+  if (!adapter.hasAttribute(element, "crossorigin")) {
+    return "none";
+  }
+  const value = (adapter.getAttribute(element, "crossorigin") || "").trim().toLowerCase();
+  return value === "use-credentials" ? "use-credentials" : "anonymous";
+}
+
+/**
  * Find an element with matching source using adapter
  * @param {any} parent - Parent element to search within
  * @param {string} sourceUrl - URL to match
@@ -34,7 +48,8 @@ export function findElementWithSource(parent, sourceUrl, excludeElement, adapter
       const childIsPreload = relTokens.includes("preload") || relTokens.includes("modulepreload");
 
       if (childIsPreload) {
-        // Flag duplicate preloads only on the 2nd+ occurrence when href, as, media, and imagesrcset all match
+        // Flag duplicate preloads only on the 2nd+ occurrence when href, as, media, imagesrcset,
+        // crossorigin CORS mode, and type all match
         const childHref = (adapter.getAttribute(child, "href") || "").trim();
         const childSrcset = (adapter.getAttribute(child, "imagesrcset") || "").trim();
         const excludeSrcset = (adapter.getAttribute(excludeElement, "imagesrcset") || "").trim();
@@ -49,7 +64,16 @@ export function findElementWithSource(parent, sourceUrl, excludeElement, adapter
           const excludeAs = (adapter.getAttribute(excludeElement, "as") || "").trim().toLowerCase();
           const childMedia = (adapter.getAttribute(child, "media") || "").trim().toLowerCase();
           const excludeMedia = (adapter.getAttribute(excludeElement, "media") || "").trim().toLowerCase();
-          if (childAs === excludeAs && childMedia === excludeMedia) {
+          const childType = (adapter.getAttribute(child, "type") || "").trim().toLowerCase();
+          const excludeType = (adapter.getAttribute(excludeElement, "type") || "").trim().toLowerCase();
+          const childCrossorigin = getCrossoriginMode(child, adapter);
+          const excludeCrossorigin = getCrossoriginMode(excludeElement, adapter);
+          if (
+            childAs === excludeAs &&
+            childMedia === excludeMedia &&
+            childType === excludeType &&
+            childCrossorigin === excludeCrossorigin
+          ) {
             return child;
           }
         }

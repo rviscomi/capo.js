@@ -441,6 +441,17 @@ describe("BrowserAdapter", () => {
       const expectedEnd = rawHtml.indexOf('<meta charset="utf-8">') + '<meta charset="utf-8">'.length;
       const expectedBytes = new TextEncoder().encode(rawHtml.slice(0, expectedEnd)).byteLength;
       assert.equal(adapter.getCharacterPosition(meta), expectedBytes);
+
+      // Non-void HTML tag with `/>` (e.g. `<span/>`) is not self-closing in text/html DOM parsing
+      const spanHtml = '<head><meta name=a><span/><meta name=b></span><meta charset="utf-8"></head>';
+      const ioSpan = new IO(document, new Options());
+      ioSpan.initFromHTML(spanHtml);
+      const spanMeta = ioSpan.getHead().querySelector("meta[charset]");
+      const spanExpectedEnd = spanHtml.indexOf('<meta charset="utf-8">') + '<meta charset="utf-8">'.length;
+      assert.equal(
+        adapter.getCharacterPosition(spanMeta),
+        new TextEncoder().encode(spanHtml.slice(0, spanExpectedEnd)).byteLength,
+      );
     });
   });
 

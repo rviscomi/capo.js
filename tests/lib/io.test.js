@@ -198,12 +198,12 @@ describe("IO", () => {
       const children = Array.from(io.getHead().children).map((el) => el.tagName.toLowerCase());
       assert.deepStrictEqual(children, ["title", "script"]);
 
-      // Unquoted apostrophes in attribute values and abrupt comments (`<!-->`, `<!--->`) must not swallow `</head>`
+      // Unquoted apostrophes, abrupt comments (`<!-->`, `<!--->`), and `--!>` comment ends must not swallow `</head>`
       const unquotedApostropheHtml =
-        '<html><!--><!---><head><meta name=description content=it\'s><title>Hi</title></head><body data-a="1"data-b="2 > <head>"><p>That\'s body</p></body></html>';
+        '<html><!--><!---><head><!-- bang --!><meta name=description content=it\'s><title>Hi</title></head><body data-a="1"data-b="2 > <head>"><p>That\'s body</p></body></html>';
       assert.strictEqual(
         IO.formatStaticHeadHTML(unquotedApostropheHtml),
-        '<html><!--><!---><static-head><meta name=description content=it\'s><title>Hi</title></static-head><body data-a="1"data-b="2 > <head>"><p>That\'s body</p></body></html>',
+        '<html><!--><!---><static-head><!-- bang --!><meta name=description content=it\'s><title>Hi</title></static-head><body data-a="1"data-b="2 > <head>"><p>That\'s body</p></body></html>',
       );
       const ioApostrophe = new IO(document, new Options(), mockConsole());
       ioApostrophe.initFromHTML(unquotedApostropheHtml);

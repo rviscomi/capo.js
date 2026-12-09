@@ -910,6 +910,19 @@ describe("validation.js", () => {
       assert.strictEqual(hasValidationWarning(preloads[6], adapter), false);
       assert.strictEqual(hasValidationWarning(preloads[7], adapter), true);
 
+      // Preloads differing in crossorigin CORS mode or type are not duplicates
+      const { head: corsTypeHead } = createDocument(`
+        <link rel="preload" as="font" href="/f.woff2">
+        <link rel="preload" as="font" href="/f.woff2" crossorigin>
+        <link rel="preload" as="image" href="/hero" type="image/avif">
+        <link rel="preload" as="image" href="/hero" type="image/webp">
+      `);
+      const corsTypePreloads = corsTypeHead.querySelectorAll(PRELOAD_SELECTOR);
+      assert.strictEqual(hasValidationWarning(corsTypePreloads[0], adapter), true); // missing crossorigin on font
+      assert.strictEqual(hasValidationWarning(corsTypePreloads[1], adapter), false); // valid crossorigin font
+      assert.strictEqual(hasValidationWarning(corsTypePreloads[2], adapter), false);
+      assert.strictEqual(hasValidationWarning(corsTypePreloads[3], adapter), false);
+
       // Whitespace-only href preloads should not trigger no-unnecessary-preload warnings
       const { head: blankHead } = createDocument(`
         <link rel="preload" as="script" href="   ">

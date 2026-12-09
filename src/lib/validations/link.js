@@ -6,7 +6,6 @@ import { getRelTokens, VALID_PRELOAD_AS_DESTINATIONS, VALID_MODULEPRELOAD_AS_DES
  */
 
 const OBSOLETE_LINK_ATTRS = ["charset", "rev", "target", "urn", "methods"];
-const CROSSORIGIN_CAPABLE_LINK_RELS = new Set(["preconnect", "preload", "modulepreload", "stylesheet", "manifest"]);
 
 /**
  * @param {any} element
@@ -104,9 +103,12 @@ export function validateLink(element, adapter, parentElement = null, pageOrigin 
   }
 
   const hasHref = adapter.hasAttribute(element, "href");
+  const rawHref = adapter.getAttribute(element, "href");
   const hasImageSrcset = adapter.hasAttribute(element, "imagesrcset");
   if (!hasHref && !hasImageSrcset) {
     warnings.push("A <link> element must have an href or imagesrcset attribute.");
+  } else if (hasHref && rawHref !== null && rawHref !== "" && rawHref.trim() === "") {
+    warnings.push("A <link> element with a whitespace-only href attribute resolves to the document's own URL.");
   }
 
   const relTokens = getRelTokens(element, adapter);
@@ -157,8 +159,7 @@ export function validateLink(element, adapter, parentElement = null, pageOrigin 
 
   if (isPreconnect && hasHref) {
     const parent = parentElement || adapter.getParent(element);
-    const rawHref = adapter.getAttribute(element, "href") || "";
-    if (isSameOriginPreconnect(rawHref, parent, adapter, pageOrigin)) {
+    if (isSameOriginPreconnect(rawHref || "", parent, adapter, pageOrigin)) {
       warnings.push(
         "Preconnecting to the document's own origin has little to no effect, as the connection is already established.",
       );
@@ -168,7 +169,7 @@ export function validateLink(element, adapter, parentElement = null, pageOrigin 
   if (
     isDnsPrefetch &&
     adapter.hasAttribute(element, "crossorigin") &&
-    !relTokens.some((token) => CROSSORIGIN_CAPABLE_LINK_RELS.has(token))
+    relTokens.every((token) => token === "dns-prefetch")
   ) {
     warnings.push(
       'The crossorigin attribute has no effect on <link rel="dns-prefetch"> (DNS lookups do not establish a connection).',

@@ -128,6 +128,31 @@ export function findRawTextEnd(html, contentStart, tagLower) {
 }
 
 /**
+ * Locate the end of an HTML comment (`-->` or `--!>` per WHATWG §13.2.5.52) starting at `from`.
+ * Returns the index immediately after `>`, or `-1` if unclosed.
+ *
+ * @param {string} html
+ * @param {number} from
+ * @returns {number}
+ */
+function findCommentEnd(html, from) {
+  const len = html.length;
+  let searchFrom = from;
+  while (searchFrom < len) {
+    const idx = html.indexOf("--", searchFrom);
+    if (idx === -1) return -1;
+    if (idx + 2 < len && html[idx + 2] === ">") {
+      return idx + 3;
+    }
+    if (idx + 3 < len && html[idx + 2] === "!" && html[idx + 3] === ">") {
+      return idx + 4;
+    }
+    searchFrom = idx + 1;
+  }
+  return -1;
+}
+
+/**
  * @typedef {Object} HTMLTagToken
  * @property {"open" | "close" | "raw"} type
  * @property {string} tagLower
@@ -157,7 +182,7 @@ export function scanHTMLTokens(html, rawTextTags, onToken) {
 
     const next = html[lt + 1];
 
-    // Comments (`<!-- ... -->`, including abrupt `<!-->` and `<!--->`) and declarations (`<!DOCTYPE ...>`)
+    // Comments (`<!-- ... -->` / `--!>`, including abrupt `<!-->` and `<!--->`) and declarations (`<!DOCTYPE ...>`)
     if (next === "!") {
       if (html.startsWith("<!--", lt)) {
         if (html[lt + 4] === ">") {
@@ -168,9 +193,9 @@ export function scanHTMLTokens(html, rawTextTags, onToken) {
           pos = lt + 6;
           continue;
         }
-        const closeComment = html.indexOf("-->", lt + 4);
-        if (closeComment === -1) break;
-        pos = closeComment + 3;
+        const commentEnd = findCommentEnd(html, lt + 4);
+        if (commentEnd === -1) break;
+        pos = commentEnd;
         continue;
       }
       const declGt = html.indexOf(">", lt + 2);

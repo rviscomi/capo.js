@@ -777,7 +777,7 @@ describe("rules.js", () => {
         '<link rel="stylesheet" data-href="https://example.com/theme.css">',
         '<link rel="stylesheet" href="">',
         '<link rel="preconnect">',
-        '<link rel="preconnect" href="   ">',
+        '<link rel="preconnect" href="">',
         '<link rel="preload" as="script">',
         '<link rel="preload" href="/a.js">',
         '<link rel="preload" href="/a.js" as="">',
@@ -793,10 +793,17 @@ describe("rules.js", () => {
         assert.strictEqual(getWeight(createElement(html), adapter), ElementWeights.OTHER, `Expected OTHER for ${html}`);
       }
 
-      // WHATWG modulepreload destinations ("style", "json", "text", and script-like) remain weighted
-      for (const asDest of ["style", "json", "text", "worker"]) {
+      // Whitespace-only href resolves to the document URL and still fetches per HTML spec
+      assert.strictEqual(
+        getWeight(createElement('<link rel="stylesheet" href=" ">'), adapter),
+        ElementWeights.SYNC_STYLES,
+      );
+
+      // WHATWG modulepreload destinations ("style", "json", "text", and script-like) remain weighted,
+      // and unknown keywords ("no state") default to "script" per §4.6.8.12
+      for (const asDest of ["style", "json", "text", "worker", "", "bogus"]) {
         assert.strictEqual(
-          getWeight(createElement(`<link rel="modulepreload" href="/mod.${asDest}" as="${asDest}">`), adapter),
+          getWeight(createElement(`<link rel="modulepreload" href="/mod.${asDest || "js"}" as="${asDest}">`), adapter),
           ElementWeights.PRELOAD,
           `Expected PRELOAD for modulepreload as="${asDest}"`,
         );

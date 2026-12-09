@@ -653,9 +653,9 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
       const chunkedText = await chunkedRes.text();
       assert.ok(chunkedText.includes("<title>Huge Spec</title></head><body></body></html>"));
 
-      // 3. 1-byte-per-chunk incremental streaming across comments, unquoted apostrophes, <template>, and <script>
+      // 3. 1-byte-per-chunk incremental streaming across comments (`-->`, `--!>`), unquoted apostrophes, <template>, and <script>
       const trickyPrefix =
-        "<!DOCTYPE html><html><!-- </head> --><head><meta name=desc content=it's><template></head></template><script>const h = '</head>';</script></head>";
+        "<!DOCTYPE html><html><!-- </head> --!><head><meta name=desc content=it's><template></head></template><script>const h = '</head>';</script></head>";
       const trickyBytes = new TextEncoder().encode(`${trickyPrefix}<body><p>That's body</p>`);
       globalThis.fetch = async () => {
         let idx = 0;
@@ -681,6 +681,34 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
       const byteStreamRes = await worker.fetch(request, {});
       assert.equal(byteStreamRes.status, 200);
       assert.equal(await byteStreamRes.text(), `${trickyPrefix}<body></body></html>`);
+
+      // 4. Linear-time performance guard: 2 MB unclosed attribute stream in 4 KB chunks must not rescan quadratically
+      const bigAttrBytes = new TextEncoder().encode(`<head><meta ${"a ".repeat(1024 * 1024 - 16)}></head>`);
+      globalThis.fetch = async () => {
+        let off = 0;
+        const stream = new ReadableStream({
+          pull(controller) {
+            if (off < bigAttrBytes.length) {
+              controller.enqueue(bigAttrBytes.subarray(off, off + 4096));
+              off += 4096;
+            } else {
+              controller.close();
+            }
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: {
+            "Content-Type": "text/html",
+            "Content-Length": String(8 * 1024 * 1024),
+          },
+        });
+      };
+      const t0 = performance.now();
+      const bigAttrRes = await worker.fetch(request, {});
+      const elapsedMs = performance.now() - t0;
+      assert.equal(bigAttrRes.status, 200);
+      assert.ok(elapsedMs < 500, `Expected linear-time scan (<500ms), took ${elapsedMs.toFixed(1)}ms`);
     } finally {
       globalThis.fetch = originalFetch;
     }

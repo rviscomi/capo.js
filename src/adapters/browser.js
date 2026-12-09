@@ -136,7 +136,10 @@ function findRawHeadChildByteOffset(rawHTML, targetTag, targetOccurrence) {
       seen++;
     }
 
-    if (!VOID_ELEMENTS.has(token.tagLower) && !token.selfClosing) {
+    if (
+      !VOID_ELEMENTS.has(token.tagLower) &&
+      !(token.selfClosing && (token.tagLower === "svg" || token.tagLower === "math"))
+    ) {
       containerDepth++;
     }
   });
