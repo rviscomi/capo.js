@@ -795,4 +795,75 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
       globalThis.fetch = originalFetch;
     }
   });
+
+  await t.test(
+    "returns JSON envelope with html, headers (excluding Set-Cookie), and final url when format=json",
+    async () => {
+      const originalFetch = globalThis.fetch;
+      /** @type {string | null} */
+      let capturedAccept = null;
+      let callCount = 0;
+      globalThis.fetch = async (input, init) => {
+        callCount++;
+        capturedAccept = new Headers(init?.headers).get("accept");
+        if (callCount === 1) {
+          return new Response(null, {
+            status: 301,
+            headers: { Location: "https://www.example.com/landing" },
+          });
+        }
+        const headers = new Headers();
+        headers.set("Content-Type", "text/html; charset=utf-8");
+        headers.set("Link", "</app.js>; rel=preload; as=script");
+        headers.append("Set-Cookie", "session=secret; HttpOnly");
+        headers.append("Set-Cookie2", "legacy=secret");
+        return new Response("<html><head><title>Hi</title></head></html>", {
+          status: 200,
+          headers,
+        });
+      };
+
+      try {
+        const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com&format=json", {
+          headers: { Origin: "http://localhost:3000" },
+        });
+        const response = await worker.fetch(request, {});
+        assert.equal(response.status, 200);
+        assert.ok(response.headers.get("Content-Type")?.includes("application/json"));
+        assert.ok(String(capturedAccept).includes("text/html"));
+
+        const payload = await response.json();
+        assert.equal(payload.html, "<html><head><title>Hi</title></head></html>");
+        assert.equal(payload.url, "https://www.example.com/landing");
+        assert.ok(Array.isArray(payload.headers));
+        const names = payload.headers.map((/** @type {[string, string]} */ [k]) => k.toLowerCase());
+        assert.ok(names.includes("link"));
+        assert.ok(!names.includes("set-cookie"));
+        assert.ok(!names.includes("set-cookie2"));
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    },
+  );
+
+  await t.test("preserves non-2xx error responses even when format=json is requested", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => {
+      return new Response('{"not":"html"}', {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    };
+
+    try {
+      const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com&format=json", {
+        headers: { Origin: "http://localhost:3000" },
+      });
+      const response = await worker.fetch(request, {});
+      assert.equal(response.status, 415);
+      assert.equal(await response.text(), "Target did not return HTML");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

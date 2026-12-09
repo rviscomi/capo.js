@@ -18,6 +18,16 @@ import {
   isInvalidFontPreload,
   validateInvalidFontPreload,
 } from "./validations/preload.js";
+export { normalizeHeaders } from "./headers.js";
+export { validateHeaders } from "./validations/http-headers.js";
+
+/**
+ * @typedef {import('./headers.js').HeadersInput} HeadersInput
+ * @typedef {import('./headers.js').NormalizedHeaders} NormalizedHeaders
+ * @typedef {import('./validations/http-headers.js').HeaderValidation} HeaderValidation
+ * @typedef {import('./validations/http-headers.js').ValidateHeadersOptions} ValidateHeadersOptions
+ * @typedef {import('./validations/http-headers.js').ValidateHeadersResult} ValidateHeadersResult
+ */
 
 /**
  * @typedef {import('../adapters/adapter.js').AdapterInterface} AdapterInterface

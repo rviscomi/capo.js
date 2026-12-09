@@ -37,12 +37,17 @@ describe("Package Exports", () => {
 
   it("should export validation API", async () => {
     const capo = await import("@rviscomi/capo.js");
+    const validationSubpath = await import("@rviscomi/capo.js/validation");
 
     assert.ok(capo.VALID_HEAD_ELEMENTS, "Should export VALID_HEAD_ELEMENTS");
     assert.ok(capo.isValidElement, "Should export isValidElement");
     assert.ok(capo.hasValidationWarning, "Should export hasValidationWarning");
     assert.ok(capo.getValidationWarnings, "Should export getValidationWarnings");
     assert.ok(capo.getCustomValidations, "Should export getCustomValidations");
+    assert.ok(capo.validateHeaders, "Should export validateHeaders from root");
+    assert.ok(capo.normalizeHeaders, "Should export normalizeHeaders from root");
+    assert.strictEqual(validationSubpath.validateHeaders, capo.validateHeaders);
+    assert.strictEqual(validationSubpath.normalizeHeaders, capo.normalizeHeaders);
   });
 
   it("should export adapters", async () => {

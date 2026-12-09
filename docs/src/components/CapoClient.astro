@@ -29,6 +29,8 @@ import VirtualConsole from "./VirtualConsole.astro";
   let codeEl: HTMLElement | null = null;
   let lastFetchedUrl = "";
   let lastFetchedUrlHtml = "";
+  let lastFetchedUrlHeaders: Array<[string, string]> | null = null;
+  let lastFetchedFinalUrl = "";
   let activeFetchController: AbortController | null = null;
   let activeFetchPromise: Promise<string> | null = null;
   let activeFetchUrl: string | null = null;
@@ -211,11 +213,15 @@ import VirtualConsole from "./VirtualConsole.astro";
             markup: savedMarkup,
             lastFetchedUrl: savedLastUrl,
             lastFetchedUrlHtml: savedLastHtml,
+            lastFetchedUrlHeaders: savedLastHeaders,
+            lastFetchedFinalUrl: savedLastFinalUrl,
           } = JSON.parse(pendingShare);
 
           if (savedLastUrl && savedLastHtml) {
             lastFetchedUrl = savedLastUrl;
             lastFetchedUrlHtml = savedLastHtml;
+            lastFetchedUrlHeaders = Array.isArray(savedLastHeaders) ? savedLastHeaders : null;
+            lastFetchedFinalUrl = typeof savedLastFinalUrl === "string" ? savedLastFinalUrl : savedLastUrl;
           }
 
           if (tab === "URL" && savedUrl && url) {
@@ -269,7 +275,7 @@ import VirtualConsole from "./VirtualConsole.astro";
         return;
       }
       try {
-        if (lastFetchedUrl !== url.value || !lastFetchedUrlHtml) {
+        if (lastFetchedUrl !== url.value || !lastFetchedUrlHtml || lastFetchedUrlHeaders === null) {
           shareBtn.disabled = true;
           shareBtn.textContent = "Fetching HTML...";
         }
@@ -318,6 +324,8 @@ import VirtualConsole from "./VirtualConsole.astro";
             markup: selectedTab === "HTML" ? markup?.value : null,
             lastFetchedUrl: lastFetchedUrl,
             lastFetchedUrlHtml: lastFetchedUrlHtml,
+            lastFetchedUrlHeaders: lastFetchedUrlHeaders,
+            lastFetchedFinalUrl: lastFetchedFinalUrl,
           }),
         );
       } catch (e) {
@@ -341,7 +349,9 @@ import VirtualConsole from "./VirtualConsole.astro";
         syncHighlight();
       }
 
-      const shareUrl = buildShareUrl(location.href, selectedTab, url?.value, gistId);
+      const effectiveShareTargetUrl =
+        selectedTab === "URL" ? lastFetchedFinalUrl || url?.value : url?.value;
+      const shareUrl = buildShareUrl(location.href, selectedTab, effectiveShareTargetUrl, gistId);
       history.replaceState(null, "", shareUrl);
 
       let copied = false;
@@ -407,8 +417,13 @@ import VirtualConsole from "./VirtualConsole.astro";
       if (typeof virtualConsole.clear !== "function") return;
       virtualConsole.clear();
       const selectedTab = getSelectedTab();
-      const pageOrigin = resolvePageOrigin(selectedTab, url?.value, location.href);
-      run(html, virtualConsole, { pageOrigin });
+      const targetUrl = selectedTab === "URL" ? lastFetchedFinalUrl || url?.value : undefined;
+      const pageOrigin = resolvePageOrigin(selectedTab, targetUrl, location.href);
+      run(html, virtualConsole, {
+        pageOrigin,
+        pageUrl: selectedTab === "URL" ? targetUrl || null : null,
+        headers: selectedTab === "URL" ? lastFetchedUrlHeaders : null,
+      });
     } catch (e: any) {
       if (e.name === "AbortError") return;
       console.error("Capo error", e);
@@ -441,7 +456,7 @@ import VirtualConsole from "./VirtualConsole.astro";
   }
 
   async function getStaticHTML(targetUrl: string): Promise<string> {
-    if (lastFetchedUrl === targetUrl && lastFetchedUrlHtml) {
+    if (lastFetchedUrl === targetUrl && lastFetchedUrlHtml && lastFetchedUrlHeaders !== null) {
       return lastFetchedUrlHtml;
     }
 
@@ -460,6 +475,7 @@ import VirtualConsole from "./VirtualConsole.astro";
     const promise = (async () => {
       const proxy = new URL("https://capo.rviscomi.workers.dev/");
       proxy.searchParams.set("url", targetUrl);
+      proxy.searchParams.set("format", "json");
 
       const response = await fetch(proxy, { signal: controller.signal });
 
@@ -482,10 +498,25 @@ import VirtualConsole from "./VirtualConsole.astro";
         );
       }
 
-      const text = await response.text();
+      const contentType = response.headers.get("content-type") || "";
+      let text = "";
+      let headers: Array<[string, string]> | null = null;
+      let finalUrl = targetUrl;
+
+      if (contentType.includes("application/json")) {
+        const payload = await response.json();
+        text = typeof payload.html === "string" ? payload.html : "";
+        headers = Array.isArray(payload.headers) ? payload.headers : [];
+        finalUrl = typeof payload.url === "string" ? payload.url : targetUrl;
+      } else {
+        text = await response.text();
+        headers = [];
+      }
 
       lastFetchedUrl = targetUrl;
       lastFetchedUrlHtml = text;
+      lastFetchedUrlHeaders = headers;
+      lastFetchedFinalUrl = finalUrl;
 
       return text;
     })();

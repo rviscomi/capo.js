@@ -7,9 +7,12 @@
 
 import * as rules from "./lib/rules.js";
 import { getValidationWarnings, getCustomValidations } from "./lib/validation.js";
+import { resolveEffectivePageUrl, validateHeaders } from "./lib/validations/http-headers.js";
 
 /**
  * @typedef {import('./adapters/adapter.js').AdapterInterface} AdapterInterface
+ * @typedef {import('./lib/headers.js').HeadersInput} HeadersInput
+ * @typedef {import('./lib/validations/http-headers.js').HeaderValidation} HeaderValidation
  *
  * @typedef {Object} WeightInfo
  * @property {any} element - The DOM/AST element
@@ -37,6 +40,7 @@ import { getValidationWarnings, getCustomValidations } from "./lib/validation.js
  * @property {Array<WeightInfo>} weights - Weight information for each element
  * @property {Array<ValidationWarning>} validationWarnings - Document-level validation warnings
  * @property {Array<CustomValidation>} customValidations - Element-level validation warnings
+ * @property {Array<HeaderValidation>} headerValidations - HTTP response header validation warnings
  * @property {any} headElement - Reference to the analyzed head element
  */
 
@@ -60,7 +64,10 @@ import { getValidationWarnings, getCustomValidations } from "./lib/validation.js
  * @typedef {Object} AnalyzeHeadOptions
  * @property {boolean} [includeValidation=true] - Whether to include document-level validation warnings
  * @property {boolean} [includeCustomValidations=true] - Whether to include element-level custom validations
- * @property {string|null} [pageOrigin=undefined] - Page origin for validation context (e.g., origin trial validation); pass null to disable document.location fallback
+ * @property {boolean} [includeHeaderValidations] - Whether to include HTTP response header validations (defaults to includeValidation)
+ * @property {string|null} [pageOrigin=undefined] - Page origin or URL for validation context (e.g., origin trial validation); pass null to disable document.location fallback
+ * @property {string|null} [pageUrl=undefined] - Full document URL for relative URL resolution (takes precedence over pageOrigin for Link/Speculation-Rules headers)
+ * @property {HeadersInput|null} [headers=undefined] - Optional HTTP response headers for the HTML document
  */
 
 /**
@@ -79,7 +86,16 @@ import { getValidationWarnings, getCustomValidations } from "./lib/validation.js
  * console.log(`${results.validationWarnings.length} document warnings`);
  */
 export function analyzeHead(headNode, adapter, options = {}) {
-  const { includeValidation = true, includeCustomValidations = true, pageOrigin = undefined } = options;
+  const {
+    includeValidation = true,
+    includeCustomValidations = true,
+    includeHeaderValidations = includeValidation,
+    pageOrigin = undefined,
+    pageUrl = undefined,
+    headers = undefined,
+  } = options;
+
+  const effectivePageUrl = resolveEffectivePageUrl(pageUrl, pageOrigin);
 
   // Pass 1: Compute weights for all elements
   const weights = rules.getHeadWeights(headNode, adapter);
@@ -88,12 +104,38 @@ export function analyzeHead(headNode, adapter, options = {}) {
   const validationWarnings = includeValidation ? getValidationWarnings(headNode, adapter) : [];
 
   // Pass 3: Get element-level custom validations
-  const customValidations = includeCustomValidations ? getElementValidations(headNode, adapter, pageOrigin) : [];
+  const customValidations = includeCustomValidations ? getElementValidations(headNode, adapter, effectivePageUrl) : [];
+
+  // Pass 4: Validate HTTP response headers and cross-boundary (<head> <-> HTTP header) intersections
+  /** @type {Array<HeaderValidation>} */
+  let headerValidations = [];
+  if (includeHeaderValidations && headers) {
+    const headerResult = validateHeaders(headers, headNode, adapter, {
+      pageOrigin: effectivePageUrl,
+      pageUrl: effectivePageUrl,
+    });
+    headerValidations = headerResult.headerValidations;
+
+    if (includeCustomValidations && headerResult.crossValidations.length > 0) {
+      for (const cross of headerResult.crossValidations) {
+        const existing = customValidations.find((v) => v.element === cross.element);
+        if (existing) {
+          existing.warnings.push(...cross.warnings);
+          if (cross.payload) {
+            existing.payload = { ...(existing.payload || {}), ...cross.payload };
+          }
+        } else {
+          customValidations.push(cross);
+        }
+      }
+    }
+  }
 
   return {
     weights,
     validationWarnings,
     customValidations,
+    headerValidations,
     headElement: headNode,
   };
 }

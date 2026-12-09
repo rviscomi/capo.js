@@ -39,12 +39,13 @@ export function decodeOriginTrialToken(token) {
 }
 
 /**
- * @param {any} element
- * @param {AdapterInterface} adapter
+ * Validate a raw Base64 origin trial token string against an optional page origin/URL.
+ *
+ * @param {string|null} token
  * @param {string|null} [pageOrigin=undefined]
  * @returns {CustomValidationResult}
  */
-export function validateOriginTrial(element, adapter, pageOrigin = undefined) {
+export function validateOriginTrialToken(token, pageOrigin = undefined) {
   /** @type {CustomValidationResult} */
   const metadata = {
     ruleId: "no-invalid-origin-trial",
@@ -52,7 +53,6 @@ export function validateOriginTrial(element, adapter, pageOrigin = undefined) {
     warnings: [],
   };
 
-  const token = adapter.getAttribute(element, "content");
   try {
     metadata.payload = decodeOriginTrialToken(token);
   } catch {
@@ -104,4 +104,15 @@ export function validateOriginTrial(element, adapter, pageOrigin = undefined) {
   }
 
   return metadata;
+}
+
+/**
+ * @param {any} element
+ * @param {AdapterInterface} adapter
+ * @param {string|null} [pageOrigin=undefined]
+ * @returns {CustomValidationResult}
+ */
+export function validateOriginTrial(element, adapter, pageOrigin = undefined) {
+  const token = adapter.getAttribute(element, "content");
+  return validateOriginTrialToken(token, pageOrigin);
 }

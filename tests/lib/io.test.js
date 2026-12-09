@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert";
+import { JSDOM } from "jsdom";
 import { IO } from "../../src/lib/io.js";
 import { Options } from "../../src/lib/options.js";
 import { createDocument, mockConsole } from "../setup.js";
@@ -300,6 +301,134 @@ describe("IO", () => {
 
       assert.strictEqual(io.isStaticHead, false);
       assert.strictEqual(io.getHead(), null);
+      assert.strictEqual(io.headers, null);
+    });
+
+    it("should capture response.headers on static fetch and clear them on redirect or fallback", async () => {
+      const dom = new JSDOM("<!doctype html><html><head><title>Test</title></head></html>", {
+        url: "https://example.com/page",
+      });
+      const options = new Options();
+      const io = new IO(dom.window.document, options, mockConsole());
+
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = async () =>
+        /** @type {Response} */ ({
+          url: "https://example.com/page",
+          redirected: false,
+          type: "basic",
+          headers: new Headers({ "Content-Type": "text/html; charset=utf-8", "X-UA-Compatible": "IE=edge" }),
+          text: async () => "<!doctype html><html><head><title>Test</title></head></html>",
+        });
+
+      try {
+        await io.init();
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+
+      assert.strictEqual(io.isStaticHead, true);
+      assert.strictEqual(io.headers?.get("x-ua-compatible"), "IE=edge");
+
+      // Redirected response should not capture headers
+      const ioRedirect = new IO(dom.window.document, options, mockConsole());
+      globalThis.fetch = async () =>
+        /** @type {Response} */ ({
+          url: "https://example.com/login",
+          redirected: true,
+          type: "basic",
+          headers: new Headers({ "X-UA-Compatible": "IE=edge" }),
+          text: async () => "<!doctype html><html><head><title>Login</title></head></html>",
+        });
+
+      try {
+        await ioRedirect.init();
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+
+      assert.strictEqual(ioRedirect.headers, null);
+
+      // Service Worker synthetic response (empty url), non-ok response, or commented-out <head> should not capture headers
+      const ioSynthetic = new IO(dom.window.document, options, mockConsole());
+      globalThis.fetch = async () =>
+        /** @type {Response} */ ({
+          ok: true,
+          url: "",
+          redirected: false,
+          type: "default",
+          headers: new Headers({ "Content-Type": "text/plain;charset=UTF-8" }),
+          text: async () => "<!doctype html><html><head><title>SW</title></head></html>",
+        });
+
+      try {
+        await ioSynthetic.init();
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+      assert.strictEqual(ioSynthetic.headers, null);
+
+      const ioCommentedHead = new IO(dom.window.document, options, mockConsole());
+      globalThis.fetch = async () =>
+        /** @type {Response} */ ({
+          ok: true,
+          url: "https://example.com/page",
+          redirected: false,
+          type: "basic",
+          headers: new Headers({ "Content-Type": "text/html; charset=utf-8" }),
+          text: async () => "<!-- <head><title>Fake</title></head> --><p>No real head</p>",
+        });
+
+      try {
+        await ioCommentedHead.init();
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+      assert.strictEqual(ioCommentedHead.isStaticHead, false);
+      assert.strictEqual(ioCommentedHead.headers, null);
+    });
+  });
+
+  describe("logHeaderValidations", () => {
+    it("should log header validations in a collapsed group without printf injection or numeric weight styling", () => {
+      /** @type {{ groupCollapsed: any[][], warn: any[][], groupEnd: number }} */
+      const calls = { groupCollapsed: [], warn: [], groupEnd: 0 };
+      const output = {
+        log: () => {},
+        warn: (/** @type {any[]} */ ...args) => calls.warn.push(args),
+        error: () => {},
+        groupCollapsed: (/** @type {any[]} */ ...args) => calls.groupCollapsed.push(args),
+        groupEnd: () => {
+          calls.groupEnd++;
+        },
+      };
+      const io = new IO(null, new Options(), output);
+
+      io.logHeaderValidations([
+        {
+          ruleId: "no-refresh-header",
+          header: "Refresh",
+          value: "5",
+          warnings: ["Refresh auto-refreshes are discouraged."],
+        },
+        {
+          ruleId: "valid-link-header",
+          header: "Link",
+          value: "</caf%c3%a9.css>; rel=preload",
+          warnings: ['Missing "as" parameter.'],
+          payload: { url: "/caf%c3%a9.css" },
+        },
+      ]);
+
+      assert.strictEqual(calls.groupCollapsed.length, 1);
+      assert.strictEqual(calls.warn.length, 2);
+      // First arg is canonical header prefix (no % specifiers); second arg combines value + warnings (never /^\d+$/)
+      assert.strictEqual(calls.warn[0][0], "Refresh:");
+      assert.ok(calls.warn[0][1].startsWith("5\n"));
+      assert.strictEqual(calls.warn[1][0], "Link:");
+      assert.ok(!calls.warn[1][0].includes("%"));
+      assert.deepStrictEqual(calls.warn[1][2], { url: "/caf%c3%a9.css" });
+      assert.strictEqual(calls.groupEnd, 1);
     });
 
     it("should fall back to document.head when static fetch returns HTTP 403/404 HTML or non-HTML content-type", async () => {

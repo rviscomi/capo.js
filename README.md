@@ -42,7 +42,11 @@ import { analyzeHead } from '@rviscomi/capo.js';
 import { BrowserAdapter } from '@rviscomi/capo.js/adapters';
 
 const head = /* your head element */;
-const result = analyzeHead(head, new BrowserAdapter());
+const result = analyzeHead(head, new BrowserAdapter(), {
+  // Optional: validate HTTP response headers and <head> <-> header conflicts
+  pageUrl: 'https://example.com/',
+  headers: response.headers,
+});
 ```
 
 #### CommonJS
@@ -52,7 +56,11 @@ const { analyzeHead } = require('@rviscomi/capo.js');
 const { BrowserAdapter } = require('@rviscomi/capo.js/adapters');
 
 const head = /* your head element */;
-const result = analyzeHead(head, new BrowserAdapter());
+const result = analyzeHead(head, new BrowserAdapter(), {
+  // Optional: validate HTTP response headers and <head> <-> header conflicts
+  pageUrl: 'https://example.com/',
+  headers: response.headers,
+});
 ```
 
 Learn more about building your own adapters in the [custom adapters docs](https://rviscomi.github.io/capo.js/developer/custom-adapters/).
@@ -72,15 +80,15 @@ import { BrowserAdapter } from "@rviscomi/capo.js/adapters";
 import { ElementWeights, getWeight } from "@rviscomi/capo.js/rules";
 
 // Import validation API
-import { isValidElement, getValidationWarnings } from "@rviscomi/capo.js/validation";
+import { isValidElement, getValidationWarnings, validateHeaders } from "@rviscomi/capo.js/validation";
 ```
 
 ### API Reference
 
 #### Core Functions
 
-- `analyzeHead(head, adapter)` - Analyzes a head element and returns detailed results
-- `analyzeHeadWithOrdering(head, adapter)` - Analyzes with ordering violations
+- `analyzeHead(head, adapter, options)` - Analyzes a head element (and optional HTTP `headers`) and returns weights, warnings, custom validations, and `headerValidations`
+- `analyzeHeadWithOrdering(head, adapter, options)` - Analyzes with ordering violations
 - `checkOrdering(elements)` - Checks for ordering violations in element array
 - `getWeightCategory(weight)` - Gets the category name for a weight value
 
@@ -99,6 +107,8 @@ Plus individual detector functions: `isMeta()`, `isTitle()`, `isPreconnect()`, e
 - `hasValidationWarning(element, adapter)` - Checks if element has warnings
 - `getValidationWarnings(head, adapter)` - Gets all validation warnings
 - `getCustomValidations(element, adapter)` - Gets custom validation rules
+- `validateHeaders(headers, head, adapter, options)` - Validates HTTP response headers and `<head>` ↔ header intersections
+- `normalizeHeaders(headers)` - Normalizes `Headers`, tuple iterables, or plain header objects into lowercase string arrays
 
 #### Adapters
 
