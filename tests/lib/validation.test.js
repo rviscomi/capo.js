@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert";
 import {
   VALID_HEAD_ELEMENTS,
+  PRELOAD_SELECTOR,
   isValidElement,
   hasValidationWarning,
   getValidationWarnings,
@@ -347,16 +348,69 @@ describe("validation.js", () => {
       assert.ok(warnings.some((w) => w.includes("zoom levels under 2x") && w.includes("maximum-scale=1.5")));
     });
 
+    it("should accept valid numeric width and height", () => {
+      const widthEl = createElement('<meta name="viewport" content="width=500">');
+      assert.strictEqual(getCustomValidations(widthEl, adapter).warnings?.length ?? 0, 0);
+
+      const heightEl = createElement('<meta name="viewport" content="height=200">');
+      assert.strictEqual(getCustomValidations(heightEl, adapter).warnings?.length ?? 0, 0);
+    });
+
     it("should warn about invalid width", () => {
-      const element = createElement('<meta name="viewport" content="width=500">');
-      const { warnings = [] } = getCustomValidations(element, adapter);
-      assert.ok(warnings.some((w) => w.includes("Invalid width")));
+      const outOfRange = createElement('<meta name="viewport" content="width=20000">');
+      assert.ok((getCustomValidations(outOfRange, adapter).warnings || []).some((w) => w.includes("Invalid width")));
+
+      const nonNumeric = createElement('<meta name="viewport" content="width=abc">');
+      assert.ok((getCustomValidations(nonNumeric, adapter).warnings || []).some((w) => w.includes("Invalid width")));
     });
 
     it("should warn about invalid height", () => {
-      const element = createElement('<meta name="viewport" content="height=200">');
-      const { warnings = [] } = getCustomValidations(element, adapter);
-      assert.ok(warnings.some((w) => w.includes("Invalid height")));
+      const outOfRange = createElement('<meta name="viewport" content="height=0">');
+      assert.ok((getCustomValidations(outOfRange, adapter).warnings || []).some((w) => w.includes("Invalid height")));
+
+      const nonNumeric = createElement('<meta name="viewport" content="height=xyz">');
+      assert.ok((getCustomValidations(nonNumeric, adapter).warnings || []).some((w) => w.includes("Invalid height")));
+    });
+
+    it("should ignore trailing commas and reject empty numeric scales", () => {
+      const trailing = createElement('<meta name="viewport" content="width=device-width, initial-scale=1,">');
+      assert.strictEqual(getCustomValidations(trailing, adapter).warnings?.length ?? 0, 0);
+
+      const emptyScale = createElement('<meta name="viewport" content="initial-scale=">');
+      const { warnings = [] } = getCustomValidations(emptyScale, adapter);
+      assert.ok(warnings.some((w) => w.includes("Values must be numeric")));
+      assert.ok(!warnings.some((w) => w.includes("between 0.1 and 10")));
+
+      const whitespaceOnly = createElement('<meta name="viewport" content="   ">');
+      assert.ok(
+        (getCustomValidations(whitespaceOnly, adapter).warnings || []).some((w) =>
+          w.includes("content attribute must be set"),
+        ),
+      );
+
+      const commasOnly = createElement('<meta name="viewport" content=" , , ">');
+      assert.ok(
+        (getCustomValidations(commasOnly, adapter).warnings || []).some((w) =>
+          w.includes("content attribute must be set"),
+        ),
+      );
+
+      const hexWidth = createElement('<meta name="viewport" content="width=0x100, initial-scale=0b1">');
+      const hexWarnings = getCustomValidations(hexWidth, adapter).warnings || [];
+      assert.ok(hexWarnings.some((w) => w.includes("Invalid width")));
+      assert.ok(hexWarnings.some((w) => w.includes("Values must be numeric")));
+    });
+
+    it("should only flag duplicate viewport on the second element", () => {
+      const { head } = createDocument(`
+        <meta name="viewport" content="width=device-width">
+        <meta name="viewport" content="width=device-width">
+      `);
+      const viewports = head.querySelectorAll('meta[name="viewport"]');
+      assert.strictEqual(getCustomValidations(viewports[0], adapter).warnings?.length ?? 0, 0);
+      const second = getCustomValidations(viewports[1], adapter);
+      assert.ok((second.warnings || []).some((w) => w.includes("already been declared")));
+      assert.strictEqual(second.payload?.firstMetaViewport, viewports[0]);
     });
 
     it("should warn about minimum-scale out of range", () => {
@@ -680,6 +734,151 @@ describe("validation.js", () => {
       assert.strictEqual(hasValidationWarning(noscript, adapter), true);
       const warnings = getValidationWarnings(head, adapter);
       assert.ok(warnings.some((w) => w.warning.toLowerCase().includes("img elements are not allowed")));
+    });
+
+    it("should allow arbitrary elements inside template in head (including AST-like adapters)", () => {
+      const astAdapter = /** @type {any} */ ({
+        getTagName: (/** @type {any} */ n) => n?.tag || "",
+        getAttribute: () => null,
+        hasAttribute: () => false,
+        getAttributeNames: () => [],
+        getTextContent: () => "",
+        getChildren: (/** @type {any} */ n) => n?.children || [],
+        getParent: (/** @type {any} */ n) => n?.parent || null,
+        getSiblings: () => [],
+        isElement: () => true,
+        stringify: (/** @type {any} */ n) => `<${n?.tag}>`,
+      });
+      const divChild = { tag: "div", children: [] };
+      const templateNode = { tag: "template", children: [divChild] };
+      const titleNode = { tag: "title", children: [] };
+      const headNode = { tag: "head", children: [titleNode, templateNode] };
+      assert.strictEqual(hasValidationWarning(templateNode, astAdapter), false);
+      const warnings = getValidationWarnings(headNode, astAdapter);
+      assert.strictEqual(
+        warnings.some((w) => w.ruleId === "no-invalid-head-elements"),
+        false,
+      );
+    });
+
+    it("should disallow non-link/meta/style head elements inside noscript", () => {
+      const { head } = createDocument("<noscript><title>Bad</title><script>1</script></noscript>");
+      const noscript = head.querySelector("noscript");
+      assert.ok(noscript);
+      assert.strictEqual(hasValidationWarning(noscript, adapter), true);
+      const warnings = getValidationWarnings(head, adapter);
+      assert.ok(
+        warnings.some((w) => w.warning.toLowerCase().includes("title elements are not allowed inside <noscript>")),
+      );
+      assert.ok(
+        warnings.some((w) => w.warning.toLowerCase().includes("script elements are not allowed inside <noscript>")),
+      );
+    });
+
+    it("should only flag second base element as duplicate", () => {
+      const { head } = createDocument('<base href="/a/"><base href="/b/">');
+      const bases = head.querySelectorAll("base");
+      assert.strictEqual(hasValidationWarning(bases[0], adapter), false);
+      assert.strictEqual(hasValidationWarning(bases[1], adapter), true);
+    });
+  });
+
+  describe("edge case regressions", () => {
+    it("should detect case-insensitive and multiline CSP directives", () => {
+      const el = createElement(
+        '<meta http-equiv="Content-Security-Policy" content="\n  Frame-Ancestors \'none\';\n  Report-Uri\t/csp;\n  SANDBOX allow-scripts;">',
+      );
+      const { warnings = [] } = getCustomValidations(el, adapter);
+      assert.ok(warnings.some((w) => w.includes("frame-ancestors")));
+      assert.ok(warnings.some((w) => w.includes("report-uri")));
+      assert.ok(warnings.some((w) => w.includes("sandbox")));
+    });
+
+    it("should not throw on origin trial token with invalid origin or missing expiry and enforce scheme", () => {
+      /** @param {Record<string, any>} obj */
+      function encodeToken(obj) {
+        const json = new TextEncoder().encode(JSON.stringify(obj));
+        const buf = new Uint8Array(69 + json.length);
+        new DataView(buf.buffer).setUint32(65, json.length, false);
+        buf.set(json, 69);
+        return btoa(String.fromCharCode(...buf));
+      }
+
+      const badOriginEl = createElement(
+        `<meta http-equiv="origin-trial" content="${encodeToken({ origin: "not-a-url", expiry: 9999999999 })}">`,
+      );
+      const badOriginRes = getCustomValidations(badOriginEl, adapter, null, "https://example.com");
+      assert.ok((badOriginRes.warnings || []).some((w) => w.includes("invalid origin")));
+
+      // Even when pageOrigin is null/omitted, malformed token origins must be flagged
+      const badOriginNullPageRes = getCustomValidations(badOriginEl, adapter, null, null);
+      assert.ok((badOriginNullPageRes.warnings || []).some((w) => w.includes("invalid origin")));
+
+      // A malformed pageOrigin should not blame a valid token
+      const validOriginEl = createElement(
+        `<meta http-equiv="origin-trial" content="${encodeToken({ origin: "https://example.com", expiry: 9999999999 })}">`,
+      );
+      const badTargetRes = getCustomValidations(validOriginEl, adapter, null, "not-a-valid-page-origin");
+      assert.strictEqual(badTargetRes.warnings?.length ?? 0, 0);
+
+      const missingExpiryEl = createElement(
+        `<meta http-equiv="origin-trial" content="${encodeToken({ origin: "https://example.com" })}">`,
+      );
+      const missingExpiryRes = getCustomValidations(missingExpiryEl, adapter, null, "https://example.com");
+      assert.ok((missingExpiryRes.warnings || []).some((w) => w.includes("invalid expiry")));
+
+      const schemeMismatchEl = createElement(
+        `<meta http-equiv="origin-trial" content="${encodeToken({ origin: "https://example.com", expiry: 9999999999, isSubdomain: true })}">`,
+      );
+      const schemeRes = getCustomValidations(schemeMismatchEl, adapter, null, "http://sub.example.com");
+      assert.ok((schemeRes.warnings || []).some((w) => w.includes("invalid third-party origin")));
+    });
+
+    it("should accept quoted charset and trailing semicolon in http-equiv content-type and reject unclosed/mismatched quotes", () => {
+      const quoted = createElement('<meta http-equiv="content-type" content=\'text/html; charset="utf-8";\'>');
+      assert.strictEqual(getCustomValidations(quoted, adapter).warnings?.length ?? 0, 0);
+
+      const unclosed = createElement('<meta http-equiv="content-type" content=\'text/html; charset="utf-8\'>');
+      assert.ok((getCustomValidations(unclosed, adapter).warnings || []).some((w) => w.includes("UTF-8 encoding")));
+
+      const mismatched = createElement('<meta http-equiv="content-type" content="text/html; charset=\'utf-8&quot;">');
+      assert.ok((getCustomValidations(mismatched, adapter).warnings || []).some((w) => w.includes("UTF-8 encoding")));
+
+      const trailingGarbage = createElement(
+        '<meta http-equiv="content-type" content="text/html; charset=utf-8 bogus">',
+      );
+      assert.ok(
+        (getCustomValidations(trailingGarbage, adapter).warnings || []).some((w) => w.includes("UTF-8 encoding")),
+      );
+    });
+
+    it("should pick ruleId from failing validator when multiple validators match", () => {
+      const el = createElement('<meta charset="utf-8" http-equiv="x-ua-compatible" content="IE=edge">');
+      const res = getCustomValidations(el, adapter);
+      assert.strictEqual(res.ruleId, "no-invalid-http-equiv");
+    });
+
+    it("should not flag preload as unnecessary when matched only by icon, print stylesheet, or non-JS script", () => {
+      const { head } = createDocument(`
+        <link rel="preload" as="image" href="/icon.png">
+        <link rel="icon" href="/icon.png">
+        <link rel="preload" as="style" href="/print.css">
+        <link rel="stylesheet" media="print" href="/print.css">
+        <link rel="preload" as="fetch" href="/data.txt" crossorigin>
+        <script type="text/plain" src="/data.txt"></script>
+        <link rel="preload noop" as="style" href="/main.css">
+        <link rel="stylesheet" href="/main.css">
+      `);
+      const preloads = head.querySelectorAll(PRELOAD_SELECTOR);
+      assert.strictEqual(preloads.length, 4);
+      assert.strictEqual(getCustomValidations(preloads[0], adapter, head).warnings?.length ?? 0, 0);
+      assert.strictEqual(getCustomValidations(preloads[1], adapter, head).warnings?.length ?? 0, 0);
+      assert.strictEqual(getCustomValidations(preloads[2], adapter, head).warnings?.length ?? 0, 0);
+      assert.ok(
+        (getCustomValidations(preloads[3], adapter, head).warnings || []).some((w) =>
+          w.includes("little to no effect"),
+        ),
+      );
     });
   });
 });

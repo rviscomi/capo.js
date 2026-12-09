@@ -200,12 +200,49 @@ export class BrowserAdapter extends AdapterInterface {
    * @returns {number | null}
    */
   getCharacterPosition(node) {
-    if (!node || !node.ownerDocument || !node.ownerDocument.documentElement) {
+    if (
+      !node ||
+      !node.ownerDocument ||
+      !node.ownerDocument.documentElement ||
+      (typeof node.ownerDocument.documentElement.contains === "function" &&
+        !node.ownerDocument.documentElement.contains(node))
+    ) {
       return null;
     }
     const outerHTML = node.ownerDocument.documentElement.outerHTML;
-    if (outerHTML && node.outerHTML) {
-      return outerHTML.indexOf(node.outerHTML) + node.outerHTML.length;
+    const targetHTML = node.outerHTML;
+    if (outerHTML && targetHTML) {
+      let occurrence = 0;
+      if (node.tagName && typeof node.ownerDocument.querySelectorAll === "function") {
+        for (const el of node.ownerDocument.querySelectorAll(node.tagName)) {
+          if (el === node) {
+            break;
+          }
+          if (el.outerHTML === targetHTML) {
+            occurrence++;
+          }
+        }
+      }
+
+      let searchFrom = 0;
+      let idx = -1;
+      for (let i = 0; i <= occurrence; i++) {
+        idx = outerHTML.indexOf(targetHTML, searchFrom);
+        if (idx === -1) {
+          return null;
+        }
+        searchFrom = idx + targetHTML.length;
+      }
+
+      const doctype = node.ownerDocument.doctype;
+      const doctypePrefix = doctype ? `<!DOCTYPE ${doctype.name}>` : "";
+      let prefix = doctypePrefix + outerHTML.slice(0, idx + targetHTML.length);
+      if (typeof node.ownerDocument.querySelector === "function" && node.ownerDocument.querySelector("static-head")) {
+        prefix = prefix
+          .replace(/<head><\/head><body>(?=<static-head[\s>/])/i, "")
+          .replace(/(<\/?)static-head(?=[\s>/])/gi, "$1head");
+      }
+      return new TextEncoder().encode(prefix).byteLength;
     }
     return null;
   }

@@ -305,6 +305,51 @@ describe("BrowserAdapter", () => {
     });
   });
 
+  describe("getCharacterPosition", () => {
+    it("should return null for null or detached elements", () => {
+      setup();
+      assert.equal(adapter.getCharacterPosition(null), null);
+      const el = createElement('<meta charset="utf-8">');
+      assert.ok(el);
+      const detached = document.createElement("meta");
+      detached.setAttribute("charset", "utf-8");
+      assert.equal(adapter.getCharacterPosition(detached), null);
+    });
+
+    it("should include doctype and measure UTF-8 byte length", () => {
+      setup();
+      const dom = new JSDOM('<!DOCTYPE html><html><head><title>Café 🚀</title><meta charset="utf-8"></head></html>');
+      const meta = dom.window.document.querySelector("meta");
+      const expected = new TextEncoder().encode(
+        '<!DOCTYPE html><html><head><title>Café 🚀</title><meta charset="utf-8">',
+      ).byteLength;
+      assert.equal(adapter.getCharacterPosition(meta), expected);
+    });
+
+    it("should distinguish duplicate identical tags and normalize static-head offsets", () => {
+      setup();
+      const padding = "x".repeat(1100);
+      const dom = new JSDOM(
+        `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${padding}</title><meta charset="utf-8"></head></html>`,
+      );
+      const metas = dom.window.document.querySelectorAll("meta");
+      const firstPos = adapter.getCharacterPosition(metas[0]);
+      const secondPos = adapter.getCharacterPosition(metas[1]);
+      assert.ok(firstPos !== null && firstPos < 100);
+      assert.ok(secondPos !== null && secondPos > 1024);
+
+      const staticDom = new JSDOM(
+        '<!DOCTYPE html><html><static-head><title>Hi</title><meta charset="utf-8"></static-head><body></body></html>',
+      );
+      const staticMeta = staticDom.window.document.querySelector("meta");
+      const liveDom = new JSDOM(
+        '<!DOCTYPE html><html><head><title>Hi</title><meta charset="utf-8"></head><body></body></html>',
+      );
+      const liveMeta = liveDom.window.document.querySelector("meta");
+      assert.equal(adapter.getCharacterPosition(staticMeta), adapter.getCharacterPosition(liveMeta));
+    });
+  });
+
   describe("stringify", () => {
     it("should stringify element with single attribute", () => {
       setup();

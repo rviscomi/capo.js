@@ -44,7 +44,7 @@ export const CONTENT_TYPE_SELECTOR = 'meta[http-equiv="content-type" i], meta[ch
 
 export const HTTP_EQUIV_SELECTOR = "meta[http-equiv]";
 
-export const PRELOAD_SELECTOR = 'link:is([rel="preload" i], [rel="modulepreload" i])';
+export const PRELOAD_SELECTOR = 'link:is([rel~="preload" i], [rel~="modulepreload" i])';
 
 /**
  * Check if element is a valid HTML <head> element
@@ -61,6 +61,30 @@ export function isValidElement(element, adapter) {
   return VALID_HEAD_ELEMENTS.has(tagName.toLowerCase());
 }
 
+const VALID_NOSCRIPT_HEAD_CHILDREN = new Set(["link", "meta", "style"]);
+
+/**
+ * Check if a child element is valid inside a given head element
+ * @param {any} parent
+ * @param {any} child
+ * @param {AdapterInterface} adapter
+ * @returns {boolean}
+ */
+function isValidHeadChild(parent, child, adapter) {
+  const parentTag = adapter.getTagName(parent);
+  if (parentTag === "template") {
+    return true;
+  }
+  const childTag = adapter.getTagName(child);
+  if (!childTag || childTag === "") {
+    return true;
+  }
+  if (parentTag === "noscript") {
+    return VALID_NOSCRIPT_HEAD_CHILDREN.has(childTag.toLowerCase());
+  }
+  return isValidElement(child, adapter);
+}
+
 /**
  * Check if element has any invalid child elements
  * @param {any} element - Element to check
@@ -68,8 +92,11 @@ export function isValidElement(element, adapter) {
  * @returns {boolean}
  */
 function hasInvalidChildren(element, adapter) {
+  if (adapter.getTagName(element) === "template") {
+    return false;
+  }
   const children = adapter.getChildren(element);
-  return children.some((child) => !isValidElement(child, adapter));
+  return children.some((child) => !isValidHeadChild(element, child, adapter));
 }
 
 /**
@@ -111,18 +138,30 @@ function isDuplicateBase(element, adapter) {
   if (adapter.getTagName(element) !== "base") {
     return false;
   }
-  const siblings = adapter.getSiblings(element);
-  return siblings.some((sibling) => adapter.getTagName(sibling) === "base");
+  const parent = adapter.getParent(element);
+  if (!parent) {
+    return false;
+  }
+  let foundFirst = false;
+  for (const child of adapter.getChildren(parent)) {
+    if (adapter.getTagName(child) === "base") {
+      if (child === element) {
+        return foundFirst;
+      }
+      foundFirst = true;
+    }
+  }
+  return false;
 }
 
 /**
  * Check if an element has any validation warning
  * @param {any} element
  * @param {AdapterInterface} adapter
- * @param {string|null} [pageOrigin=null]
+ * @param {string|null} [pageOrigin=undefined]
  * @returns {boolean}
  */
-export function hasValidationWarning(element, adapter, pageOrigin = null) {
+export function hasValidationWarning(element, adapter, pageOrigin = undefined) {
   // Element itself is not valid.
   if (!isValidElement(element, adapter)) {
     return true;
@@ -227,12 +266,17 @@ export function getValidationWarnings(head, adapter) {
   // Check for invalid elements
   children.forEach((element) => {
     if (isValidElement(element, adapter)) {
+      if (adapter.getTagName(element) === "template") {
+        return;
+      }
+      const parentTag = adapter.getTagName(element);
+      const locationDesc = parentTag === "noscript" ? "inside <noscript> in the <head>" : "in the <head>";
       const elementChildren = adapter.getChildren(element);
       elementChildren.forEach((child) => {
-        if (!isValidElement(child, adapter)) {
+        if (!isValidHeadChild(element, child, adapter)) {
           validationWarnings.push({
             ruleId: "no-invalid-head-elements",
-            warning: `${adapter.getTagName(child).toUpperCase()} elements are not allowed in the <head>`,
+            warning: `${adapter.getTagName(child).toUpperCase()} elements are not allowed ${locationDesc}`,
             element: element,
           });
         }
@@ -255,10 +299,10 @@ export function getValidationWarnings(head, adapter) {
  * @param {any} element
  * @param {AdapterInterface} adapter
  * @param {any} [parentElement=null]
- * @param {string|null} [pageOrigin=null]
+ * @param {string|null} [pageOrigin=undefined]
  * @returns {CustomValidationResult}
  */
-export function getCustomValidations(element, adapter, parentElement = null, pageOrigin = null) {
+export function getCustomValidations(element, adapter, parentElement = null, pageOrigin = undefined) {
   /** @type {CustomValidationResult[]} */
   const results = [];
 
@@ -306,19 +350,21 @@ export function getCustomValidations(element, adapter, parentElement = null, pag
     return results[0];
   }
 
-  // Merge results
+  // Merge results, prioritizing ruleIds from results that actually produced warnings
+  const warningResults = results.filter((r) => r.warnings && r.warnings.length > 0);
+  const primaryResult = warningResults[0] || results[0];
   /** @type {CustomValidationResult} */
   const combined = {
     warnings: [],
-    payload: {},
-    ruleId: results[0].ruleId,
+    payload: null,
+    ruleId: primaryResult.ruleId,
   };
   results.forEach((result) => {
     if (result.warnings) {
       combined.warnings?.push(...result.warnings);
     }
     if (result.payload) {
-      Object.assign(combined.payload, result.payload);
+      combined.payload = Object.assign(combined.payload || {}, result.payload);
     }
   });
   return combined;
