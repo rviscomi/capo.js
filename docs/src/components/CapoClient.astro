@@ -166,6 +166,7 @@ import VirtualConsole from "./VirtualConsole.astro";
 
     notificationTimeout = setTimeout(() => {
       notificationEl.classList.add("hidden");
+      notificationEl.textContent = "";
     }, 4500);
   }
 
@@ -358,8 +359,13 @@ import VirtualConsole from "./VirtualConsole.astro";
       virtualConsole.clear();
       const selectedTab = getSelectedTab();
       let pageOrigin: string | undefined;
+      const currentParams = new URL(location.href).searchParams;
       const candidateUrl =
-        selectedTab === "URL" ? url?.value : new URL(location.href).searchParams.get("url") || undefined;
+        selectedTab === "URL"
+          ? url?.value
+          : currentParams.has("gist")
+            ? currentParams.get("url") || undefined
+            : undefined;
       if (candidateUrl) {
         try {
           const parsed = new URL(candidateUrl);
@@ -622,7 +628,15 @@ import VirtualConsole from "./VirtualConsole.astro";
   }
 
   #notification.hidden {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
   }
 </style>
 

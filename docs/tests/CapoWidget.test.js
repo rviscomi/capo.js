@@ -116,10 +116,18 @@ describe("CapoWidgetElement", () => {
   });
 
   it("should re-run when Results tab is activated via aria-selected (keyboard navigation)", async () => {
-    document.body.innerHTML = createWidgetHTML("<title>Initial</title>");
-    const textarea = document.querySelector(".capo-widget-input");
-    const resultsTab = document.querySelector('[role="tab"]:nth-child(2)');
-    const virtualConsole = document.querySelector("virtual-console");
+    const wrapper = document.createElement("div");
+    wrapper.innerHTML = createWidgetHTML("<title>Initial</title>");
+    document.body.appendChild(wrapper);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const textarea = wrapper.querySelector(".capo-widget-input");
+    const resultsTab = wrapper.querySelector('[role="tab"]:nth-child(2)');
+    const virtualConsole = wrapper.querySelector("virtual-console");
+
+    // Verify initial run succeeded with <title> present before mutating
+    const initialWarnings = Array.from(virtualConsole.querySelectorAll(".warn"));
+    expect(initialWarnings.some((w) => w.textContent.includes("Expected exactly 1 <title> element"))).toBe(false);
 
     textarea.value = '<meta charset="utf-8">';
     resultsTab.setAttribute("aria-selected", "true");

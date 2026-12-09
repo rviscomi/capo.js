@@ -61,6 +61,10 @@ export class CapoWidgetElement extends HTMLElement {
         const tabText = (tab.textContent || "").trim().toUpperCase();
         if (tabText.includes("RESULTS")) {
           this.runCapo();
+          this._ranOnClick = true;
+          queueMicrotask(() => {
+            this._ranOnClick = false;
+          });
         }
       }
     };
@@ -71,7 +75,7 @@ export class CapoWidgetElement extends HTMLElement {
     );
     if (resultsTab && typeof MutationObserver !== "undefined") {
       this.tabObserver = new MutationObserver(() => {
-        if (resultsTab.getAttribute("aria-selected") === "true") {
+        if (!this._ranOnClick && resultsTab.getAttribute("aria-selected") === "true") {
           this.runCapo();
         }
       });
