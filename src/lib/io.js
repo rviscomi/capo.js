@@ -1,6 +1,37 @@
 import { getInvalidBackgroundColor } from "./colors.js";
 
 /**
+ * Escape a string for use inside a double-quoted CSS attribute selector value.
+ * Control characters (including newlines/tabs) are encoded as CSS hex escapes so
+ * querySelectorAll matches multiline attribute values accurately.
+ * @param {string} str
+ * @returns {string}
+ */
+function escapeCSSString(str) {
+  return `"${str.replace(/["\\\u0000-\u001f\u007f]/g, (ch) => {
+    if (ch === '"' || ch === "\\") {
+      return `\\${ch}`;
+    }
+    return `\\${ch.charCodeAt(0).toString(16)} `;
+  })}"`;
+}
+
+/**
+ * Unescape CSS identifier or string escape sequences (both hex escapes like `\31 ` / `\a `
+ * and single-character escapes like `\:` / `\"`).
+ * @param {string} str
+ * @returns {string}
+ */
+function unescapeCSS(str) {
+  return str.replace(/\\([0-9a-fA-F]{1,6})[ \t\n\r\f]?|\\([\s\S])/g, (_, hex, ch) => {
+    if (hex !== undefined) {
+      return String.fromCodePoint(parseInt(hex, 16));
+    }
+    return ch;
+  });
+}
+
+/**
  * @typedef {import('./options.js').Options} Options
  * @typedef {import('../analyzer.js').AnalysisResult} AnalysisResult
  *
@@ -138,9 +169,12 @@ export class IO {
     const escapeIdent =
       typeof CSS !== "undefined" && typeof CSS.escape === "function"
         ? (/** @type {string} */ s) => CSS.escape(s)
-        : (/** @type {string} */ s) => s.replace(/([^\w-])/g, "\\$1");
+        : (/** @type {string} */ s) =>
+            s
+              .replace(/([^\w-\u0080-\uffff])/g, "\\$1")
+              .replace(/^(-?\d)/, (m) => (m.length === 2 ? `-\\3${m[1]} ` : `\\3${m} `));
     return element.getAttributeNames().reduce((/** @type {string} */ id, /** @type {string} */ attr) => {
-      return (id += `[${escapeIdent(attr)}=${JSON.stringify(element.getAttribute(attr))}]`);
+      return (id += `[${escapeIdent(attr)}=${escapeCSSString(element.getAttribute(attr) ?? "")}]`);
     }, escapeIdent(element.nodeName));
   }
 
@@ -217,8 +251,8 @@ export class IO {
     // Create the new element
     const element = doc.createElement(tagName);
 
-    // Extract the attribute key-value pairs from the selector (including CSS-escaped names)
-    const attributes = selector.match(/\[((?:\\.|[A-Za-z0-9_:-])+)="((?:\\.|[^"\\])*)"\]/g) || [];
+    // Extract the attribute key-value pairs from the selector (supporting CSS hex/char escapes and Unicode)
+    const attributes = selector.match(/\[((?:\\[\s\S]|[^[\]="\\])+)="((?:\\[\s\S]|[^"\\])*)"\]/g) || [];
 
     // Set the attributes on the new element
     attributes.forEach((attribute) => {
@@ -226,15 +260,10 @@ export class IO {
       attribute = attribute.slice(1, -1);
       const delimeterPosition = attribute.indexOf("=");
       // Everything before the =, unescaping CSS identifier escapes
-      const key = attribute.slice(0, delimeterPosition).replace(/\\(.)/g, "$1");
-      // Everything after the =, with JSON-quoted string parsed safely
+      const key = unescapeCSS(attribute.slice(0, delimeterPosition));
+      // Everything after the =, unescaping CSS string escapes (with quotes trimmed)
       const rawValue = attribute.slice(delimeterPosition + 1);
-      let value;
-      try {
-        value = JSON.parse(rawValue);
-      } catch {
-        value = rawValue.slice(1, -1);
-      }
+      const value = unescapeCSS(rawValue.slice(1, -1));
       try {
         element.setAttribute(key, value);
       } catch {

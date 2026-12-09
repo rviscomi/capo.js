@@ -43,7 +43,7 @@ export const CONTENT_TYPE_SELECTOR = 'meta[http-equiv="content-type" i], meta[ch
 
 export const HTTP_EQUIV_SELECTOR = "meta[http-equiv]";
 
-export const PRELOAD_SELECTOR = 'link:is([rel="preload" i], [rel="modulepreload" i])';
+export const PRELOAD_SELECTOR = 'link:is([rel~="preload" i], [rel~="modulepreload" i])';
 
 /**
  * Check if element is a valid HTML <head> element
@@ -257,12 +257,14 @@ export function getValidationWarnings(head, adapter) {
       if (adapter.getTagName(element) === "template") {
         return;
       }
+      const parentTag = adapter.getTagName(element);
+      const locationDesc = parentTag === "noscript" ? "inside <noscript> in the <head>" : "in the <head>";
       const elementChildren = adapter.getChildren(element);
       elementChildren.forEach((child) => {
         if (!isValidHeadChild(element, child, adapter)) {
           validationWarnings.push({
             ruleId: "no-invalid-head-elements",
-            warning: `${adapter.getTagName(child).toUpperCase()} elements are not allowed in the <head>`,
+            warning: `${adapter.getTagName(child).toUpperCase()} elements are not allowed ${locationDesc}`,
             element: element,
           });
         }
@@ -338,7 +340,7 @@ export function getCustomValidations(element, adapter, parentElement = null, pag
   /** @type {CustomValidationResult} */
   const combined = {
     warnings: [],
-    payload: {},
+    payload: null,
     ruleId: primaryResult.ruleId,
   };
   results.forEach((result) => {
@@ -346,7 +348,7 @@ export function getCustomValidations(element, adapter, parentElement = null, pag
       combined.warnings?.push(...result.warnings);
     }
     if (result.payload) {
-      Object.assign(combined.payload, result.payload);
+      combined.payload = Object.assign(combined.payload || {}, result.payload);
     }
   });
   return combined;

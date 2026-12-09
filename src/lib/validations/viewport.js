@@ -4,6 +4,15 @@
  */
 
 /**
+ * Parse a decimal viewport number (rejecting empty strings and JS hex/binary/octal/Infinity literals).
+ * @param {string} raw
+ * @returns {number}
+ */
+function parseViewportNumber(raw) {
+  return /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(raw) ? Number(raw) : NaN;
+}
+
+/**
  * @param {any} element
  * @param {AdapterInterface} adapter
  * @returns {boolean}
@@ -50,7 +59,7 @@ export function validateMetaViewport(element, adapter) {
     }
   }
 
-  const content = adapter.getAttribute(element, "content")?.toLowerCase();
+  const content = adapter.getAttribute(element, "content")?.toLowerCase().trim();
   if (!content) {
     warnings.push("Invalid viewport. The content attribute must be set.");
     return { ruleId: "valid-meta-viewport", warnings, payload };
@@ -67,10 +76,15 @@ export function validateMetaViewport(element, adapter) {
       .filter(([key]) => Boolean(key)),
   );
 
+  if (Object.keys(directives).length === 0) {
+    warnings.push("Invalid viewport. The content attribute must be set.");
+    return { ruleId: "valid-meta-viewport", warnings, payload };
+  }
+
   if ("width" in directives) {
     const width = directives["width"];
     if (width !== "device-width") {
-      const numericWidth = width === "" ? NaN : Number(width);
+      const numericWidth = parseViewportNumber(width);
       if (Number.isNaN(numericWidth)) {
         warnings.push(`Invalid width "${width}".`);
       } else if (numericWidth < 1 || numericWidth > 10000) {
@@ -82,7 +96,7 @@ export function validateMetaViewport(element, adapter) {
   if ("height" in directives) {
     const height = directives["height"];
     if (height !== "device-height") {
-      const numericHeight = height === "" ? NaN : Number(height);
+      const numericHeight = parseViewportNumber(height);
       if (Number.isNaN(numericHeight)) {
         warnings.push(`Invalid height "${height}".`);
       } else if (numericHeight < 1 || numericHeight > 10000) {
@@ -93,7 +107,7 @@ export function validateMetaViewport(element, adapter) {
 
   if ("initial-scale" in directives) {
     const raw = directives["initial-scale"];
-    const initialScale = raw === "" ? NaN : Number(raw);
+    const initialScale = parseViewportNumber(raw);
     if (Number.isNaN(initialScale)) {
       warnings.push(`Invalid initial zoom level "${raw}". Values must be numeric.`);
     } else if (initialScale < 0.1 || initialScale > 10) {
@@ -103,7 +117,7 @@ export function validateMetaViewport(element, adapter) {
 
   if ("minimum-scale" in directives) {
     const raw = directives["minimum-scale"];
-    const minimumScale = raw === "" ? NaN : Number(raw);
+    const minimumScale = parseViewportNumber(raw);
     if (Number.isNaN(minimumScale)) {
       warnings.push(`Invalid minimum zoom level "${raw}". Values must be numeric.`);
     } else if (minimumScale < 0.1 || minimumScale > 10) {
@@ -113,7 +127,7 @@ export function validateMetaViewport(element, adapter) {
 
   if ("maximum-scale" in directives) {
     const raw = directives["maximum-scale"];
-    const maxScale = raw === "" ? NaN : Number(raw);
+    const maxScale = parseViewportNumber(raw);
     if (Number.isNaN(maxScale)) {
       warnings.push(`Invalid maximum zoom level "${raw}". Values must be numeric.`);
     } else {

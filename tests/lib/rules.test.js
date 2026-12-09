@@ -565,6 +565,10 @@ describe("rules.js", () => {
         getWeight(createElement('<script type="module; charset=utf-8">console.log(1)</script>'), adapter),
         ElementWeights.OTHER,
       );
+      assert.strictEqual(
+        getWeight(createElement('<script type="importmap">{"imports":{"a":"/a.js"}}</script>'), adapter),
+        ElementWeights.META,
+      );
       assert.strictEqual(isDeferScript(createElement('<script src="a.js" async defer></script>'), adapter), false);
     });
 

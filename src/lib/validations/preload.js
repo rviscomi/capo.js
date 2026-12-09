@@ -1,20 +1,9 @@
+import { getRelTokens, getScriptKind } from "../rules.js";
+
 /**
  * @typedef {import('../../adapters/adapter.js').AdapterInterface} AdapterInterface
  * @typedef {import('../validation.js').CustomValidationResult} CustomValidationResult
  */
-
-/**
- * @param {any} element
- * @param {AdapterInterface} adapter
- * @returns {string[]}
- */
-function getRelTokens(element, adapter) {
-  const rel = adapter.getAttribute(element, "rel");
-  if (!rel) {
-    return [];
-  }
-  return rel.trim().toLowerCase().split(/\s+/).filter(Boolean);
-}
 
 /**
  * Find an element with matching source using adapter
@@ -56,6 +45,10 @@ export function findElementWithSource(parent, sourceUrl, excludeElement, adapter
     }
 
     if (tagName === "script") {
+      const kind = getScriptKind(child, adapter);
+      if (kind !== "classic" && kind !== "module") {
+        continue;
+      }
       const src = adapter.getAttribute(child, "src");
       if (src === sourceUrl) {
         return child;

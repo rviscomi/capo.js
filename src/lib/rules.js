@@ -41,6 +41,10 @@ export function isMeta(element, adapter) {
     return true;
   }
 
+  if (tagName === "script") {
+    return getScriptKind(element, adapter) === "importmap";
+  }
+
   if (tagName !== "meta") {
     return false;
   }
@@ -98,7 +102,7 @@ const JS_MIME_TYPES = new Set([
  * @param {AdapterInterface} adapter
  * @returns {string[]}
  */
-function getRelTokens(element, adapter) {
+export function getRelTokens(element, adapter) {
   const rel = adapter.getAttribute(element, "rel");
   if (!rel) {
     return [];
@@ -110,19 +114,21 @@ function getRelTokens(element, adapter) {
  * Classify a script element's type per HTML spec:
  * - "classic": absent type, empty string "", or valid JS MIME type (ignoring parameters)
  * - "module": exact "module" keyword (ASCII case-insensitive, trimmed, no MIME parameters)
- * - "non-js": any other type (data blocks, importmap, speculationrules, malformed types)
+ * - "importmap": exact "importmap" keyword (ASCII case-insensitive, trimmed)
+ * - "speculationrules": exact "speculationrules" keyword (ASCII case-insensitive, trimmed)
+ * - "non-js": any other type (data blocks, malformed types)
  * @param {any} element
  * @param {AdapterInterface} adapter
- * @returns {"classic" | "module" | "non-js"}
+ * @returns {"classic" | "module" | "importmap" | "speculationrules" | "non-js"}
  */
-function getScriptKind(element, adapter) {
+export function getScriptKind(element, adapter) {
   const type = adapter.getAttribute(element, "type");
   if (type === null || type === "") {
     return "classic";
   }
   const trimmed = type.trim().toLowerCase();
-  if (trimmed === "module") {
-    return "module";
+  if (trimmed === "module" || trimmed === "importmap" || trimmed === "speculationrules") {
+    return trimmed;
   }
   const mime = type.split(";")[0].trim().toLowerCase();
   if (mime && JS_MIME_TYPES.has(mime)) {
@@ -177,7 +183,7 @@ export function isAsyncScript(element, adapter) {
     return false;
   }
   const kind = getScriptKind(element, adapter);
-  if (kind === "non-js") {
+  if (kind !== "classic" && kind !== "module") {
     return false;
   }
   return adapter.hasAttribute(element, "async") && (adapter.hasAttribute(element, "src") || kind === "module");
@@ -287,7 +293,7 @@ export function isDeferScript(element, adapter) {
   }
 
   const kind = getScriptKind(element, adapter);
-  if (kind === "non-js") {
+  if (kind !== "classic" && kind !== "module") {
     return false;
   }
 
@@ -312,8 +318,7 @@ export function isPrefetchPrerender(element, adapter) {
   const tagName = adapter.getTagName(element);
 
   if (tagName === "script") {
-    const type = adapter.getAttribute(element, "type");
-    return type?.toLowerCase().trim() === "speculationrules";
+    return getScriptKind(element, adapter) === "speculationrules";
   }
 
   if (tagName !== "link") {

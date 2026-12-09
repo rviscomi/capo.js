@@ -41,7 +41,7 @@ export function decodeOriginTrialToken(token) {
 /**
  * @param {any} element
  * @param {AdapterInterface} adapter
- * @param {string|null} [pageOrigin=null]
+ * @param {string|null} [pageOrigin=undefined]
  * @returns {CustomValidationResult}
  */
 export function validateOriginTrial(element, adapter, pageOrigin = undefined) {
@@ -67,25 +67,39 @@ export function validateOriginTrial(element, adapter, pageOrigin = undefined) {
     metadata.warnings?.push("Invalid origin trial token: expired");
   }
 
+  let tokenOrigin = null;
+  try {
+    if (typeof metadata.payload?.origin !== "string") {
+      throw new TypeError("Missing token origin");
+    }
+    const parsedTokenUrl = new URL(metadata.payload.origin);
+    if (parsedTokenUrl.origin === "null") {
+      throw new TypeError("Opaque token origin");
+    }
+    tokenOrigin = metadata.payload.origin;
+  } catch {
+    metadata.warnings?.push("Invalid origin trial token: invalid origin");
+  }
+
   const targetOrigin =
     pageOrigin !== undefined
       ? pageOrigin
       : typeof document !== "undefined" && document.location && document.location.href;
-  if (targetOrigin) {
+  if (tokenOrigin && targetOrigin) {
+    let validTarget = false;
     try {
-      if (typeof metadata.payload?.origin !== "string") {
-        throw new TypeError("Missing token origin");
-      }
-      if (!isSameOrigin(metadata.payload.origin, targetOrigin)) {
-        const subdomain = isSubdomain(metadata.payload.origin, targetOrigin);
-        if (subdomain && !metadata.payload.isSubdomain) {
-          metadata.warnings?.push("Invalid origin trial token: invalid subdomain");
-        } else if (!subdomain && !metadata.payload.isThirdParty) {
-          metadata.warnings?.push("Invalid origin trial token: invalid third-party origin");
-        }
-      }
+      new URL(targetOrigin);
+      validTarget = true;
     } catch {
-      metadata.warnings?.push("Invalid origin trial token: invalid origin");
+      // Ignore unparseable targetOrigin so caller errors are not misattributed to the token
+    }
+    if (validTarget && !isSameOrigin(tokenOrigin, targetOrigin)) {
+      const subdomain = isSubdomain(tokenOrigin, targetOrigin);
+      if (subdomain && !metadata.payload.isSubdomain) {
+        metadata.warnings?.push("Invalid origin trial token: invalid subdomain");
+      } else if (!subdomain && !metadata.payload.isThirdParty) {
+        metadata.warnings?.push("Invalid origin trial token: invalid third-party origin");
+      }
     }
   }
 

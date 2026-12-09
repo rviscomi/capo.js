@@ -200,17 +200,28 @@ describe("IO", () => {
       assert.strictEqual(typeof payload.expiry, "string");
     });
 
-    it("should round-trip CSS-escaped attribute names in stringifyElement and createElementFromSelector", () => {
-      const { document } = createDocument("");
+    it("should round-trip CSS-escaped attribute names and multiline values in stringifyElement, createElementFromSelector, and getLoggableElement", () => {
+      const multilineHtml =
+        '<meta 1leading="a" -1dash="b" http-equiv="Content-Security-Policy" content="\n  Frame-Ancestors \'none\';\n\tReport-Uri /csp;">';
+      const { document } = createDocument(multilineHtml, { useStaticHead: false });
       const io = new IO(document, new Options(), mockConsole());
+      io.initFromHTML(multilineHtml);
+
+      const staticMeta = io.getHead().querySelector("meta");
+      const liveMeta = document.head.querySelector("meta");
+      assert.strictEqual(io.getLoggableElement(staticMeta), liveMeta);
+
       const el = document.createElement("meta");
       el.setAttribute("xml:lang", "en");
       el.setAttribute("data-foo", "bar");
-      const selector = io.stringifyElement(el);
+      el.setAttribute("data-café", 'line1\nline2\t"quoted"');
+      const selector = `${io.stringifyElement(el)}[\\64 ata-hex="val"]`;
       const recreated = io.createElementFromSelector(selector);
       assert.ok(recreated);
       assert.strictEqual(recreated.getAttribute("xml:lang"), "en");
       assert.strictEqual(recreated.getAttribute("data-foo"), "bar");
+      assert.strictEqual(recreated.getAttribute("data-hex"), "val");
+      assert.strictEqual(recreated.getAttribute("data-café"), 'line1\nline2\t"quoted"');
     });
   });
 });
