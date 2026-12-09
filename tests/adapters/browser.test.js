@@ -231,6 +231,54 @@ describe("BrowserAdapter", () => {
       setup();
       assert.deepEqual(adapter.getChildren(null), []);
     });
+
+    it("should return existing child elements for noscript without reparsing", () => {
+      setup();
+      const dom = new JSDOM(
+        `<!DOCTYPE html><html><head><noscript><link rel="stylesheet" href="/a.css"></noscript></head><body></body></html>`,
+      );
+      const noscript = dom.window.document.head.querySelector("noscript");
+      assert.ok(noscript);
+      const children = adapter.getChildren(noscript);
+
+      assert.equal(children.length, 1);
+      assert.equal(children[0], noscript.firstElementChild);
+      assert.equal(children[0].parentElement, noscript);
+    });
+
+    it("should parse raw text noscript content in an inert document", () => {
+      setup();
+      const dom = new JSDOM(`<!DOCTYPE html><html><head><noscript></noscript></head><body></body></html>`);
+      const doc = dom.window.document;
+      const noscript = doc.head.querySelector("noscript");
+      assert.ok(noscript);
+
+      // Simulate scripting-enabled browser DOM where <noscript> holds raw text
+      noscript.textContent = '<link rel="stylesheet" href="/a.css"><img src="x" onerror="window.__xss=true">';
+
+      let createdOnLiveDoc = false;
+      const origCreateElement = doc.createElement.bind(doc);
+      doc.createElement = /** @type {typeof doc.createElement} */ (
+        (tagName, options) => {
+          createdOnLiveDoc = true;
+          return origCreateElement(tagName, options);
+        }
+      );
+
+      const children = adapter.getChildren(noscript);
+
+      assert.equal(createdOnLiveDoc, false, "Should not create elements on the live ownerDocument");
+      assert.equal(children.length, 2);
+      assert.equal(adapter.getTagName(children[0]), "link");
+      assert.equal(adapter.getTagName(children[1]), "img");
+      assert.notEqual(children[0].ownerDocument, doc, "Parsed elements must belong to an inert document");
+      assert.equal(children[0].ownerDocument.defaultView, null, "Inert document must have no browsing context");
+
+      // Repeated calls return stable cached references
+      const secondCall = adapter.getChildren(noscript);
+      assert.equal(secondCall[0], children[0]);
+      assert.equal(secondCall[1], children[1]);
+    });
   });
 
   describe("getLocation", () => {
