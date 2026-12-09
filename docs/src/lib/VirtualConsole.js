@@ -6,6 +6,7 @@ export class VirtualConsole extends HTMLElement {
 
   clear() {
     this.innerHTML = "";
+    this.group = null;
   }
 
   highlightHTML(html) {

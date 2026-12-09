@@ -77,6 +77,40 @@ describe("gist library", () => {
       await expect(fetchGist("1234567890abcdef")).rejects.toThrow("Failed to fetch Gist: Not Found");
     });
 
+    it("should fall back to HTTP status when statusText is empty (HTTP/2)", async () => {
+      const mockResponse = {
+        ok: false,
+        status: 404,
+        statusText: "",
+      };
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(mockResponse);
+
+      await expect(fetchGist("1234567890abcdef")).rejects.toThrow("Failed to fetch Gist: HTTP 404");
+    });
+
+    it("should fall back to HTTP status when truncated raw Gist fetch fails with empty statusText", async () => {
+      vi.spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            files: {
+              "index.html": {
+                filename: "index.html",
+                truncated: true,
+                raw_url: "https://gist.githubusercontent.com/raw/index.html",
+              },
+            },
+          }),
+        })
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 503,
+          statusText: "",
+        });
+
+      await expect(fetchGist("1234567890abcdef")).rejects.toThrow("Failed to fetch raw Gist content: HTTP 503");
+    });
+
     it("should throw error if Gist ID is invalid", async () => {
       await expect(fetchGist("../invalid-gist-id!")).rejects.toThrow("Invalid Gist ID.");
     });

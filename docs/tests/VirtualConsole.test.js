@@ -15,10 +15,20 @@ describe("VirtualConsole", () => {
     document.body.appendChild(virtualConsole);
   });
 
-  it("should clear content", () => {
-    virtualConsole.innerHTML = "<span>some content</span>";
+  it("should clear content and reset active group", () => {
+    virtualConsole.groupCollapsed("unclosed outer group");
+    virtualConsole.groupCollapsed("unclosed nested group");
     virtualConsole.clear();
     expect(virtualConsole.innerHTML).toBe("");
+    virtualConsole.log("after clear");
+    const logDiv = virtualConsole.querySelector(".log");
+    expect(logDiv).toBeTruthy();
+    expect(logDiv.textContent).toBe("after clear");
+
+    virtualConsole.groupCollapsed("new group");
+    virtualConsole.log("inside new group");
+    virtualConsole.groupEnd();
+    expect(virtualConsole.querySelector("details > .log")?.textContent).toBe("inside new group");
   });
 
   it("should highlight HTML", () => {
