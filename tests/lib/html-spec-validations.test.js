@@ -413,8 +413,21 @@ describe("HTML spec validation rules", () => {
       const preloadInvalidAs = createElement('<link rel="preload" as="stylesheet" href="/a.css">');
       assert.strictEqual(hasValidationWarning(preloadInvalidAs, adapter), true);
 
+      const preloadPaddedAs = createElement('<link rel="preload" as=" script " href="/a.js">');
+      assert.strictEqual(hasValidationWarning(preloadPaddedAs, adapter), true);
+
       const preloadFetchAs = createElement('<link rel="preload" as="fetch" href="/api/data" crossorigin>');
       assert.strictEqual(hasValidationWarning(preloadFetchAs, adapter), false);
+
+      const combinedPreloadModuleBadAs = createElement(
+        '<link rel="preload modulepreload" as="image" href="/hero.png">',
+      );
+      assert.strictEqual(hasValidationWarning(combinedPreloadModuleBadAs, adapter), true);
+      assert.ok(
+        (getCustomValidations(combinedPreloadModuleBadAs, adapter).warnings || []).some((w) =>
+          w.includes("not a valid module preload destination"),
+        ),
+      );
 
       const modulepreloadBadAs = createElement('<link rel="modulepreload" as="image" href="/hero.png">');
       assert.strictEqual(hasValidationWarning(modulepreloadBadAs, adapter), true);

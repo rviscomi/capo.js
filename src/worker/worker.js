@@ -406,6 +406,7 @@ function advanceHeadCloseScanner(state, chunk, isFinal) {
       return null;
     }
     state.mode = "tagAttr";
+    state.closingRaw = false;
     state.tagAttrState = 0;
     state.quoteChar = "";
     const openEnd = consumeWorkerTagAttrs(state, i);

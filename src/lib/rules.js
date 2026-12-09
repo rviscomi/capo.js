@@ -168,22 +168,21 @@ function hasNonEmptyHref(element, adapter) {
 export function isEffectivePreload(element, adapter, relTokens = getRelTokens(element, adapter)) {
   const hasHref = hasNonEmptyHref(element, adapter);
   const asAttr = adapter.getAttribute(element, "as");
-  const asLower = asAttr?.trim().toLowerCase();
+  const asLower = asAttr?.toLowerCase();
 
   if (relTokens.includes("modulepreload")) {
-    if (!hasHref) {
-      return false;
-    }
-    if (asLower === undefined || asLower === "") {
-      return true;
-    }
-    if (VALID_MODULEPRELOAD_AS_DESTINATIONS.has(asLower)) {
-      return true;
-    }
     // Per WHATWG HTML §4.6.8.12: known non-module preload destinations (e.g. "image", "font")
     // put `as` in that state and fail step 3 without fetching; unknown keywords map to "no state"
     // and default to "script".
-    return !VALID_PRELOAD_AS_DESTINATIONS.has(asLower);
+    if (
+      hasHref &&
+      (asLower === undefined ||
+        asLower === "" ||
+        VALID_MODULEPRELOAD_AS_DESTINATIONS.has(asLower) ||
+        !VALID_PRELOAD_AS_DESTINATIONS.has(asLower))
+    ) {
+      return true;
+    }
   }
 
   if (relTokens.includes("preload")) {

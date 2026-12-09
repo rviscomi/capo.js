@@ -311,11 +311,17 @@ describe("IO", () => {
       );
       const io403 = new IO(document, new Options(), mockConsole());
       const originalFetch = globalThis.fetch;
+      let cancelled403 = false;
       globalThis.fetch = async () =>
         /** @type {Response} */ ({
           ok: false,
           status: 403,
           headers: new Headers({ "content-type": "text/html; charset=utf-8" }),
+          body: /** @type {any} */ ({
+            cancel: async () => {
+              cancelled403 = true;
+            },
+          }),
           text: async () =>
             '<html><head><title>Just a moment...</title><meta http-equiv="refresh" content="360"></head></html>',
         });
@@ -326,16 +332,23 @@ describe("IO", () => {
         globalThis.fetch = originalFetch;
       }
 
+      assert.strictEqual(cancelled403, true);
       assert.strictEqual(io403.isStaticHead, false);
       assert.strictEqual(io403.getHead(), document.head);
       assert.strictEqual(io403.getHead()?.querySelector("title")?.textContent, "Live Page");
 
       const ioJson = new IO(document, new Options(), mockConsole());
+      let cancelledJson = false;
       globalThis.fetch = async () =>
         /** @type {Response} */ ({
           ok: true,
           status: 200,
           headers: new Headers({ "content-type": "application/json" }),
+          body: /** @type {any} */ ({
+            cancel: async () => {
+              cancelledJson = true;
+            },
+          }),
           text: async () => '{"html":"<head><title>JSON</title></head>"}',
         });
 
@@ -345,6 +358,7 @@ describe("IO", () => {
         globalThis.fetch = originalFetch;
       }
 
+      assert.strictEqual(cancelledJson, true);
       assert.strictEqual(ioJson.isStaticHead, false);
       assert.strictEqual(ioJson.getHead(), document.head);
     });

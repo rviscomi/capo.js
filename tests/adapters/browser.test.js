@@ -452,6 +452,17 @@ describe("BrowserAdapter", () => {
         adapter.getCharacterPosition(spanMeta),
         new TextEncoder().encode(spanHtml.slice(0, spanExpectedEnd)).byteLength,
       );
+
+      // Document with <html> but no explicit <head> should still resolve exact raw UTF-8 byte offsets
+      const implicitHeadHtml = `<!-- ${"x".repeat(40)} -->\n<!doctype html>\n<html lang="en"><meta charset="utf-8"><title>No Head</title><body><p>Body</p></body></html>`;
+      const ioImplicit = new IO(document, new Options());
+      ioImplicit.initFromHTML(implicitHeadHtml);
+      const implicitMeta = ioImplicit.getHead().querySelector("meta[charset]");
+      const implicitExpectedEnd = implicitHeadHtml.indexOf('<meta charset="utf-8">') + '<meta charset="utf-8">'.length;
+      assert.equal(
+        adapter.getCharacterPosition(implicitMeta),
+        new TextEncoder().encode(implicitHeadHtml.slice(0, implicitExpectedEnd)).byteLength,
+      );
     });
   });
 

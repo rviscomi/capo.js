@@ -781,6 +781,7 @@ describe("rules.js", () => {
         '<link rel="preload" as="script">',
         '<link rel="preload" href="/a.js">',
         '<link rel="preload" href="/a.js" as="">',
+        '<link rel="preload" href="/a.js" as=" script ">',
         '<link rel="preload" href="/a.css" as="stylesheet" fetchpriority="high">',
         '<link rel="modulepreload">',
         '<link rel="modulepreload" href="/hero.png" as="image">',
@@ -808,6 +809,12 @@ describe("rules.js", () => {
           `Expected PRELOAD for modulepreload as="${asDest}"`,
         );
       }
+
+      // Combined rel="preload modulepreload" still initiates preload when `as` is valid for preload
+      assert.strictEqual(
+        getWeight(createElement('<link rel="preload modulepreload" as="image" href="/hero.png">'), adapter),
+        ElementWeights.PRELOAD,
+      );
 
       // Valid imagesrcset-only image preload should still be weighted as PRELOAD / PRECONNECT (high priority)
       assert.strictEqual(

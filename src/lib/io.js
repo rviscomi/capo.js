@@ -193,12 +193,14 @@ export class IO {
     const url = this.document?.location.href || "";
     const response = await fetch(url);
     if (response.ok === false) {
+      await response.body?.cancel?.();
       return "";
     }
     const contentType = response.headers?.get?.("content-type");
     if (contentType) {
       const mediaType = contentType.split(";")[0].trim().toLowerCase();
       if (mediaType && mediaType !== "text/html" && mediaType !== "application/xhtml+xml") {
+        await response.body?.cancel?.();
         return "";
       }
     }

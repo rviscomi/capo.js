@@ -121,7 +121,7 @@ export function validateLink(element, adapter, parentElement = null, pageOrigin 
 
   const hasAs = adapter.hasAttribute(element, "as");
   const rawAs = adapter.getAttribute(element, "as");
-  const asLower = rawAs?.trim().toLowerCase();
+  const asLower = rawAs?.toLowerCase();
 
   if (isPreload) {
     if (!hasAs) {
@@ -129,13 +129,15 @@ export function validateLink(element, adapter, parentElement = null, pageOrigin 
     } else if (!asLower || !VALID_PRELOAD_AS_DESTINATIONS.has(asLower)) {
       warnings.push(`The as="${rawAs}" attribute on <link rel="preload"> is not a valid destination.`);
     }
-  } else if (isModulePreload && hasAs) {
+  }
+  if (isModulePreload && hasAs) {
     if (!asLower || !VALID_MODULEPRELOAD_AS_DESTINATIONS.has(asLower)) {
       warnings.push(
         `The as="${rawAs}" attribute on <link rel="modulepreload"> is not a valid module preload destination.`,
       );
     }
-  } else if (!isPreload && !isModulePreload && hasAs) {
+  }
+  if (!isPreload && !isModulePreload && hasAs) {
     warnings.push('The as attribute is only valid on <link> elements with rel="preload" or rel="modulepreload".');
   }
 
