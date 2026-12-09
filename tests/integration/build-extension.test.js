@@ -53,6 +53,24 @@ describe("build-extension", () => {
       assert.equal(/** @type {any} */ (result.background).service_worker, undefined);
     });
 
+    it("should convert options_page to options_ui.page", () => {
+      const inputManifest = {
+        manifest_version: 3,
+        name: "Capo Test",
+        version: "1.0.0",
+        options_page: "options/options.html",
+      };
+
+      const result = transformManifestForFirefox(inputManifest);
+
+      assert.deepEqual(result.options_ui, {
+        page: "options/options.html",
+        open_in_tab: true,
+      });
+      assert.equal(result.options_page, undefined);
+      assert.equal(inputManifest.options_page, "options/options.html");
+    });
+
     it("should not mutate the input manifest", () => {
       const inputManifest = {
         manifest_version: 3,
@@ -407,6 +425,22 @@ describe("build-extension", () => {
         assert.ok(!chromeEntries.includes(".DS_Store"));
         assert.ok(!firefoxEntries.includes("stale.txt"));
         assert.ok(!firefoxEntries.includes(".DS_Store"));
+      });
+
+      it("should remove stale files from dist/firefox on rebuild", () => {
+        const srcDir = createTestSource({
+          "manifest.json": JSON.stringify({ manifest_version: 3, name: "Test" }),
+          "capo.html": "<html></html>",
+          "stale.txt": "old",
+        });
+        const distDir = path.join(tmpDir, "dist");
+
+        buildExtension({ src: srcDir, dist: distDir, zip: false });
+        assert.ok(fs.existsSync(path.join(distDir, "firefox", "stale.txt")));
+
+        fs.unlinkSync(path.join(srcDir, "stale.txt"));
+        buildExtension({ src: srcDir, dist: distDir, zip: false });
+        assert.ok(!fs.existsSync(path.join(distDir, "firefox", "stale.txt")));
       });
 
       it("should throw when zip packaging fails instead of swallowing the error", () => {

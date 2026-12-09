@@ -1,4 +1,4 @@
-import { getRelTokens, getScriptKind } from "../rules.js";
+import { getRelTokens, getScriptKind, trimAsciiWhitespace } from "../rules.js";
 
 /**
  * @typedef {import('../../adapters/adapter.js').AdapterInterface} AdapterInterface
@@ -89,7 +89,7 @@ export function findElementWithSource(parent, sourceUrl, excludeElement, adapter
         continue;
       }
       const media = adapter.getAttribute(child, "media");
-      if (media && media.toLowerCase().trim() === "print") {
+      if (media && trimAsciiWhitespace(media).toLowerCase() === "print") {
         continue;
       }
 

@@ -254,6 +254,54 @@ describe("IO", () => {
       assert.strictEqual(recreated.getAttribute("data-foo"), "bar");
       assert.strictEqual(recreated.getAttribute("data-hex"), "val");
       assert.strictEqual(recreated.getAttribute("data-café"), 'line1\nline2\t"quoted"');
+
+      /** @type {Array<[string, string]>} */
+      const captured = [];
+      const stubDoc = {
+        createElement: () => ({
+          setAttribute: (/** @type {string} */ k, /** @type {string} */ v) => captured.push([k, v]),
+        }),
+      };
+      const stubIo = new IO(/** @type {any} */ (stubDoc), new Options(), mockConsole());
+      stubIo.createElementFromSelector('meta[data\\=eq="val\\=ue"]');
+      assert.deepStrictEqual(captured, [["data=eq", "val=ue"]]);
+    });
+
+    it("should mark only the 2nd+ duplicate title/base/viewport/text-scale elements invalid in logAnalysis", () => {
+      const html = `
+        <title>First</title>
+        <title>Second</title>
+        <base href="/a/">
+        <base href="/b/">
+        <meta name="viewport" content="width=device-width">
+        <meta name="viewport" content="width=device-width">
+        <meta name="text-scale" content="scale">
+        <meta name="text-scale" content="legacy">
+      `;
+      const { head } = createDocument(html);
+      const io = new IO(head.ownerDocument, new Options(), {
+        ...mockConsole(),
+        groupCollapsed() {},
+        groupEnd() {},
+      });
+      const els = Array.from(head.children);
+      const result = {
+        weights: els.map((element, idx) => ({ element, weight: 10 - (idx < 2 ? 1 : 0) })),
+        validationWarnings: [
+          { ruleId: "no-duplicate-title", warning: "dup title", elements: [els[0], els[1]] },
+          { ruleId: "no-duplicate-base", warning: "dup base", elements: [els[2], els[3]] },
+          { ruleId: "valid-meta-viewport", warning: "dup viewport", elements: [els[4], els[5]] },
+          { ruleId: "valid-meta-text-scale", warning: "dup text-scale", elements: [els[6], els[7]] },
+        ],
+        customValidations: [],
+        headerValidations: [],
+        headElement: head,
+      };
+      const logged = io.logAnalysis(result);
+      assert.deepStrictEqual(
+        logged.map((entry) => entry.isValid),
+        [true, false, true, false, true, false, true, false],
+      );
     });
   });
 
@@ -439,6 +487,27 @@ describe("IO", () => {
       }
       assert.strictEqual(ioCommentedHead.isStaticHead, false);
       assert.strictEqual(ioCommentedHead.headers, null);
+    });
+
+    it("should ignore <head> inside HTML comments when falling back to document.head in init", async () => {
+      const { document } = createDocument("<title>Live Head</title>", { useStaticHead: false });
+      const io = new IO(document, new Options(), mockConsole());
+
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = async () =>
+        /** @type {Response} */ ({
+          text: async () => "<!-- <head> --><title>Commented head</title><p>Body text</p>",
+        });
+
+      try {
+        await io.init();
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+
+      assert.strictEqual(io.isStaticHead, false);
+      assert.strictEqual(io.getHead(), document.head);
+      assert.strictEqual(io.getHead()?.querySelector("p"), null);
     });
   });
 

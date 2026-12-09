@@ -105,6 +105,15 @@ const JS_MIME_TYPES = new Set([
 ]);
 
 /**
+ * Strip leading and trailing WHATWG ASCII whitespace (\t, \n, \f, \r, space).
+ * @param {string} str
+ * @returns {string}
+ */
+export function trimAsciiWhitespace(str) {
+  return str.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, "");
+}
+
+/**
  * Valid `as` potential-destination keywords per WHATWG Fetch / HTML specs.
  */
 export const VALID_PRELOAD_AS_DESTINATIONS = new Set([
@@ -194,7 +203,7 @@ export function isEffectivePreload(element, adapter, relTokens = getRelTokens(el
     }
     if (asLower === "image") {
       const srcset = adapter.getAttribute(element, "imagesrcset");
-      return Boolean(srcset && srcset.trim() !== "");
+      return Boolean(srcset && trimAsciiWhitespace(srcset) !== "");
     }
   }
 
@@ -212,7 +221,8 @@ export function getRelTokens(element, adapter) {
   if (!rel) {
     return [];
   }
-  return rel.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const trimmed = trimAsciiWhitespace(rel).toLowerCase();
+  return trimmed ? trimmed.split(/[\t\n\f\r ]+/) : [];
 }
 
 /**
@@ -226,7 +236,8 @@ export function hasBlockingRender(element, adapter) {
   if (!blocking) {
     return false;
   }
-  return blocking.trim().toLowerCase().split(/\s+/).includes("render");
+  const trimmed = trimAsciiWhitespace(blocking).toLowerCase();
+  return trimmed ? trimmed.split(/[\t\n\f\r ]+/).includes("render") : false;
 }
 
 /**
@@ -245,11 +256,11 @@ export function getScriptKind(element, adapter) {
   if (type === null || type === "") {
     return "classic";
   }
-  const trimmed = type.trim().toLowerCase();
+  const trimmed = trimAsciiWhitespace(type).toLowerCase();
   if (trimmed === "module" || trimmed === "importmap" || trimmed === "speculationrules") {
     return trimmed;
   }
-  const mime = type.split(";")[0].trim().toLowerCase();
+  const mime = trimAsciiWhitespace(type.split(";")[0]).toLowerCase();
   if (mime && JS_MIME_TYPES.has(mime)) {
     return "classic";
   }
@@ -327,7 +338,7 @@ export function isImportStyles(element, adapter) {
 
   if (adapter.getTagName(element) === "style") {
     const media = adapter.getAttribute(element, "media");
-    if (media && media.toLowerCase().trim() === "print") {
+    if (media && trimAsciiWhitespace(media).toLowerCase() === "print") {
       return false;
     }
     return importRe.test(adapter.getTextContent(element));
@@ -386,7 +397,7 @@ export function isSyncStyles(element, adapter) {
 
   if (tagName === "style") {
     const media = adapter.getAttribute(element, "media");
-    if (media && media.toLowerCase().trim() === "print") {
+    if (media && trimAsciiWhitespace(media).toLowerCase() === "print") {
       return false;
     }
     return true;
@@ -397,7 +408,7 @@ export function isSyncStyles(element, adapter) {
       return false;
     }
     const media = adapter.getAttribute(element, "media");
-    const isPrintMedia = Boolean(media && media.toLowerCase().trim() === "print");
+    const isPrintMedia = Boolean(media && trimAsciiWhitespace(media).toLowerCase() === "print");
     const relTokens = getRelTokens(element, adapter);
     if (relTokens.includes("expect") && hasBlockingRender(element, adapter)) {
       return !isPrintMedia;

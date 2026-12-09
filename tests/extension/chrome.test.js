@@ -238,6 +238,24 @@ describe("extension/chrome", () => {
       assert.equal(g.document.getElementById("status").hidden, false);
       assert.equal(g.document.getElementById("status").textContent, "No <head> elements found on this page.");
     });
+
+    it("catches unexpected rejections in getCurrentTab or storage.local and shows error status", async () => {
+      const origDebug = console.debug;
+      console.debug = () => {};
+      g.chrome.tabs.query = async () => {
+        throw new Error("Tabs API unavailable");
+      };
+
+      try {
+        await assert.doesNotReject(() => chromeExt.init());
+      } finally {
+        console.debug = origDebug;
+      }
+
+      const status = g.document.getElementById("status");
+      assert.equal(status.hidden, false);
+      assert.equal(status.textContent, "Capo cannot inspect this page.");
+    });
   });
 
   describe("getCapoHeadElement & handleCapoClick", () => {

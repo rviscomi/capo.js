@@ -6,12 +6,17 @@ let options;
 /**
  * @returns {Promise<void>}
  */
-async function initOptions() {
-  const data = await chrome.storage.sync.get("options");
-  options = new Options(data.options);
+export async function initOptions() {
+  try {
+    const data = await chrome.storage.sync.get("options");
+    options = new Options(data?.options ?? undefined);
+  } catch (error) {
+    console.debug("[Capo] Failed to load options, using defaults:", error);
+    options = new Options();
+  }
 }
 
-function initUI() {
+export function initUI() {
   const preferStatic = /** @type {HTMLInputElement|null} */ (document.getElementById("prefer-static"));
   const validation = /** @type {HTMLInputElement|null} */ (document.getElementById("validation"));
   const palette = /** @type {HTMLSelectElement|null} */ (document.getElementById("palette"));
@@ -26,6 +31,7 @@ function initUI() {
   }
 
   if (palette) {
+    palette.replaceChildren();
     Object.entries(Options.Palettes).forEach(([name, value]) => {
       const option = document.createElement("option");
       option.textContent = name;
@@ -50,7 +56,7 @@ function listenForUpdates() {
 /**
  * @param {Event} event
  */
-async function handleUpdate(event) {
+export async function handleUpdate(event) {
   const target = /** @type {HTMLInputElement|HTMLSelectElement} */ (event.target);
   if (!target || !target.dataset) return;
 
@@ -75,13 +81,22 @@ async function handleUpdate(event) {
       return;
   }
 
-  await chrome.storage.sync.set({ options: options.valueOf() });
-  await chrome.storage.sync.get("options");
+  try {
+    await chrome.storage.sync.set({ options: options.valueOf() });
+  } catch (error) {
+    console.debug("[Capo] Failed to save options:", error);
+  }
 }
 
-async function init() {
+export async function init() {
   await initOptions();
   initUI();
 }
 
-init();
+if (
+  typeof chrome !== "undefined" &&
+  typeof document !== "undefined" &&
+  !(/** @type {any} */ (globalThis).__CAPO_NO_AUTO_INIT__)
+) {
+  init();
+}

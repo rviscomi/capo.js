@@ -73,17 +73,23 @@ export function validateContentType(element, adapter) {
 
   let charset = null;
   if (isCharset) {
-    charset = adapter.getAttribute(element, "charset");
+    charset = adapter.getAttribute(element, "charset") || null;
   } else {
     const charsetPattern = /^\s*text\/html;\s*charset=(?:"([^"]*)"|'([^']*)'|([^;"'\s]+))\s*;?\s*$/i;
     const match = adapter.getAttribute(element, "content")?.match(charsetPattern);
-    charset = (match?.[1] ?? match?.[2] ?? match?.[3])?.trim();
+    charset = (match?.[1] ?? match?.[2] ?? match?.[3])?.trim() || null;
   }
 
   if (charset?.toLowerCase() !== "utf-8") {
     payload = payload ?? {};
     payload.charset = charset;
-    warnings.push(`Documents are required to use UTF-8 encoding. Found "${charset}".`);
+    if (charset) {
+      warnings.push(`Documents are required to use UTF-8 encoding. Found "${charset}".`);
+    } else if (!isCharset) {
+      warnings.push('Documents are required to use UTF-8 encoding (expected content="text/html; charset=utf-8").');
+    } else {
+      warnings.push("Documents are required to use UTF-8 encoding.");
+    }
   }
 
   if (warnings.length) {

@@ -62,45 +62,53 @@ export async function init() {
   clickQueue = Promise.resolve();
   document.body.addEventListener("click", handleCapoClick);
 
-  const tabInfo = await getCurrentTab();
-  if (!tabInfo) {
-    showStatus("No active tab available to inspect.");
-    return;
-  }
-  activeTarget = tabInfo.target;
-
-  const runId = crypto.randomUUID();
-  let rendered = false;
-  /** @param {any} result */
-  const renderIfMatching = (result) => {
-    if (rendered || !result || result.runId !== runId) return;
-    rendered = true;
-    print(result);
-  };
-
-  chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName !== "local") return;
-    console.log("Storage changed", changes);
-    const { data } = changes;
-    if (data?.newValue) {
-      renderIfMatching(data.newValue);
-    }
-  });
-
-  await chrome.storage.local.remove(["data", "click"]);
-
   try {
-    await executeCapoWithTask(tabInfo.target, { type: "analyze", runId });
-  } catch (err) {
-    console.debug("Failed to inspect page:", err);
-    showStatus("Capo cannot inspect this page.");
-    return;
-  }
+    const tabInfo = await getCurrentTab();
+    if (!tabInfo) {
+      showStatus("No active tab available to inspect.");
+      return;
+    }
+    activeTarget = tabInfo.target;
 
-  if (!rendered) {
-    const { data } = await chrome.storage.local.get("data");
-    if (data) {
-      renderIfMatching(data);
+    const runId = crypto.randomUUID();
+    let rendered = false;
+    /** @param {any} result */
+    const renderIfMatching = (result) => {
+      if (rendered || !result || result.runId !== runId) return;
+      rendered = true;
+      print(result);
+    };
+
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName !== "local") return;
+      console.log("Storage changed", changes);
+      const { data } = changes;
+      if (data?.newValue) {
+        renderIfMatching(data.newValue);
+      }
+    });
+
+    await chrome.storage.local.remove(["data", "click"]);
+
+    try {
+      await executeCapoWithTask(tabInfo.target, { type: "analyze", runId });
+    } catch (err) {
+      console.debug("Failed to inspect page:", err);
+      showStatus("Capo cannot inspect this page.");
+      return;
+    }
+
+    if (!rendered) {
+      const { data } = await chrome.storage.local.get("data");
+      if (data) {
+        renderIfMatching(data);
+      }
+    }
+  } catch (error) {
+    console.debug("[Capo] Popup init failed:", error);
+    const statusEl = document.getElementById("status");
+    if (!statusEl?.textContent) {
+      showStatus("Capo cannot inspect this page.");
     }
   }
 }
