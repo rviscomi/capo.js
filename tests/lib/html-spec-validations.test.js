@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert";
 import dedent from "dedent";
 import { hasValidationWarning, getValidationWarnings, getCustomValidations } from "../../src/lib/validation.js";
+import { analyzeHead } from "../../src/analyzer.js";
 import { BrowserAdapter } from "../../src/adapters/browser.js";
 import { createElement, createDocument } from "../setup.js";
 
@@ -9,35 +10,35 @@ const adapter = new BrowserAdapter();
 
 describe("HTML spec validation rules", () => {
   describe("<title> (valid-title)", () => {
-    it("should warn on empty <title>", () => {
-      const { head } = createDocument("<title></title>");
+    it("should warn on empty <title> once via customValidations without duplicating in validationWarnings", () => {
+      const { head } = createDocument('<meta name="viewport" content="width=device-width"><title></title>');
       const title = head.querySelector("title");
       assert.strictEqual(hasValidationWarning(title, adapter), true);
       const custom = getCustomValidations(title, adapter, head);
       assert.strictEqual(custom.ruleId, "valid-title");
       assert.ok((custom.warnings || []).some((w) => w.includes("empty or whitespace-only")));
 
-      const docWarnings = getValidationWarnings(head, adapter);
-      assert.ok(docWarnings.some((w) => w.ruleId === "valid-title" && w.element === title));
+      const analysis = analyzeHead(head, adapter);
+      assert.strictEqual(
+        analysis.validationWarnings.some((w) => w.ruleId === "valid-title"),
+        false,
+      );
+      assert.strictEqual(analysis.customValidations.filter((v) => v.ruleId === "valid-title").length, 1);
     });
 
     it("should warn on whitespace-only <title>", () => {
       const { head } = createDocument("<title>   \n\t  </title>");
       const title = head.querySelector("title");
       assert.strictEqual(hasValidationWarning(title, adapter), true);
-      const docWarnings = getValidationWarnings(head, adapter);
-      assert.ok(docWarnings.some((w) => w.ruleId === "valid-title"));
+      const custom = getCustomValidations(title, adapter, head);
+      assert.strictEqual(custom.ruleId, "valid-title");
     });
 
     it("should NOT warn on non-empty <title>", () => {
       const { head } = createDocument('<meta name="viewport" content="width=device-width"><title>Valid Title</title>');
       const title = head.querySelector("title");
       assert.strictEqual(hasValidationWarning(title, adapter), false);
-      const docWarnings = getValidationWarnings(head, adapter);
-      assert.strictEqual(
-        docWarnings.some((w) => w.ruleId === "valid-title"),
-        false,
-      );
+      assert.strictEqual(getCustomValidations(title, adapter, head).warnings?.length ?? 0, 0);
     });
   });
 
@@ -117,20 +118,58 @@ describe("HTML spec validation rules", () => {
         <meta charset="utf-8">
         <title>Test</title>
         <meta http-equiv="refresh" content="30">
+        <style>body { color: red; }</style>
+        <script type="module">console.log(1)</script>
         <base href="/">
       `);
       const base = head.querySelector("base");
       assert.strictEqual(hasValidationWarning(base, adapter), false);
     });
+
+    it("should warn when <base href> comes after importmap, inline module import, @import style, or noscript link", () => {
+      for (const snippet of [
+        '<script type="importmap">{"imports":{"a":"./a.js"}}</script>',
+        '<script type="module">import "./app.js";</script>',
+        '<style>@import "theme.css";</style>',
+        '<noscript><link rel="stylesheet" href="fallback.css"></noscript>',
+      ]) {
+        const { head } = createDocument(`${snippet}\n<base href="/app/">`);
+        const base = head.querySelector("base");
+        assert.strictEqual(hasValidationWarning(base, adapter), true, `Should warn after ${snippet}`);
+      }
+    });
   });
 
   describe("<meta> (valid-meta, valid-meta-color-scheme)", () => {
-    it("should warn when none of name, http-equiv, charset, itemprop is present", () => {
+    it("should warn when none of name, http-equiv, charset, itemprop, or property is present", () => {
       const el = createElement('<meta content="foo">');
       assert.strictEqual(hasValidationWarning(el, adapter), true);
       const res = getCustomValidations(el, adapter);
       assert.strictEqual(res.ruleId, "valid-meta");
-      assert.ok((res.warnings || []).some((w) => w.includes("exactly one of")));
+      assert.ok((res.warnings || []).some((w) => w.includes("one of")));
+    });
+
+    it("should allow Open Graph / RDFa property attribute (alone or paired with name/itemprop) and require content", () => {
+      const ogOnly = createElement('<meta property="og:title" content="My Blog Post">');
+      assert.strictEqual(hasValidationWarning(ogOnly, adapter), false);
+
+      const nameAndProperty = createElement('<meta name="description" property="og:description" content="Summary">');
+      assert.strictEqual(hasValidationWarning(nameAndProperty, adapter), false);
+
+      const itempropAndProperty = createElement(
+        '<meta itemprop="description" property="og:description" content="Summary">',
+      );
+      assert.strictEqual(hasValidationWarning(itempropAndProperty, adapter), false);
+
+      const missingContent = createElement('<meta property="og:title">');
+      assert.strictEqual(hasValidationWarning(missingContent, adapter), true);
+      assert.ok((getCustomValidations(missingContent, adapter).warnings || []).some((w) => w.includes("content")));
+
+      const charsetAndProperty = createElement('<meta charset="utf-8" property="og:title">');
+      assert.strictEqual(hasValidationWarning(charsetAndProperty, adapter), true);
+
+      const httpEquivAndProperty = createElement('<meta http-equiv="refresh" property="og:url" content="0; url=/">');
+      assert.strictEqual(hasValidationWarning(httpEquivAndProperty, adapter), true);
     });
 
     it("should warn when multiple of name, http-equiv, charset, itemprop are present", () => {
@@ -250,11 +289,33 @@ describe("HTML spec validation rules", () => {
       `);
       const metaBefore = beforeFetches.head.querySelector("meta");
       assert.strictEqual(hasValidationWarning(metaBefore, adapter), false);
+
+      const afterNonFetchingLinks = createDocument(dedent`
+        <link rel="canonical" href="https://example.com/">
+        <link rel="alternate" hreflang="es" href="https://example.com/es">
+        <link rel="expect" href="#hero" blocking="render">
+        <link rel="preconnect" href="https://cdn.example.com">
+        <link rel="dns-prefetch" href="https://cdn.example.com">
+        <link rel="stylesheet" href="/disabled.css" disabled>
+        <meta name="referrer" content="strict-origin-when-cross-origin">
+      `);
+      const metaAfterNonFetching = afterNonFetchingLinks.head.querySelector("meta");
+      assert.strictEqual(hasValidationWarning(metaAfterNonFetching, adapter), false);
+
+      for (const snippet of [
+        '<style>@import "/theme.css";</style>',
+        '<script type="module">import "/app.js";</script>',
+        '<noscript><link rel="stylesheet" href="/fallback.css"></noscript>',
+      ]) {
+        const { head } = createDocument(`${snippet}\n<meta name="referrer" content="no-referrer">`);
+        const meta = head.querySelector("meta");
+        assert.strictEqual(hasValidationWarning(meta, adapter), true, `Should warn after ${snippet}`);
+      }
     });
   });
 
   describe("<link> (valid-link)", () => {
-    it("should require either rel or itemprop, not both or neither", () => {
+    it("should require rel, itemprop, or property, disallow rel+itemprop, and require href or imagesrcset", () => {
       const neither = createElement('<link href="/a.css">');
       assert.strictEqual(hasValidationWarning(neither, adapter), true);
       assert.strictEqual(getCustomValidations(neither, adapter).ruleId, "valid-link");
@@ -264,6 +325,16 @@ describe("HTML spec validation rules", () => {
 
       const itempropOnly = createElement('<link itemprop="url" href="/a">');
       assert.strictEqual(hasValidationWarning(itempropOnly, adapter), false);
+
+      const propertyOnly = createElement('<link property="og:image" href="https://example.com/og.png">');
+      assert.strictEqual(hasValidationWarning(propertyOnly, adapter), false);
+
+      const relAndProperty = createElement('<link rel="canonical" property="og:url" href="https://example.com/">');
+      assert.strictEqual(hasValidationWarning(relAndProperty, adapter), false);
+
+      const missingHrefAndSrcset = createElement('<link rel="stylesheet">');
+      assert.strictEqual(hasValidationWarning(missingHrefAndSrcset, adapter), true);
+      assert.ok((getCustomValidations(missingHrefAndSrcset, adapter).warnings || []).some((w) => w.includes("href")));
     });
 
     it("should enforce as attribute rules for preload, modulepreload, and other links", () => {
@@ -332,7 +403,7 @@ describe("HTML spec validation rules", () => {
   });
 
   describe("<script> (valid-script)", () => {
-    it("should warn on async or defer on inline classic scripts", () => {
+    it("should warn on async, defer, or blocking on inline classic scripts", () => {
       const inlineAsync = createElement("<script async>console.log(1)</script>");
       assert.strictEqual(hasValidationWarning(inlineAsync, adapter), true);
       assert.strictEqual(getCustomValidations(inlineAsync, adapter).ruleId, "valid-script");
@@ -340,8 +411,17 @@ describe("HTML spec validation rules", () => {
       const inlineDefer = createElement("<script defer>console.log(1)</script>");
       assert.strictEqual(hasValidationWarning(inlineDefer, adapter), true);
 
+      const inlineBlocking = createElement('<script blocking="render">console.log(1)</script>');
+      assert.strictEqual(hasValidationWarning(inlineBlocking, adapter), true);
+
       const externalAsync = createElement('<script async src="/a.js"></script>');
       assert.strictEqual(hasValidationWarning(externalAsync, adapter), false);
+
+      const externalBlocking = createElement('<script blocking="render" src="/a.js"></script>');
+      assert.strictEqual(hasValidationWarning(externalBlocking, adapter), false);
+
+      const inlineModuleBlocking = createElement('<script type="module" blocking="render">console.log(1)</script>');
+      assert.strictEqual(hasValidationWarning(inlineModuleBlocking, adapter), false);
     });
 
     it("should warn on defer or nomodule on type=module scripts", () => {
@@ -355,13 +435,32 @@ describe("HTML spec validation rules", () => {
       assert.strictEqual(hasValidationWarning(moduleAsync, adapter), false);
     });
 
-    it("should warn on disallowed attributes on importmap and speculationrules scripts", () => {
-      for (const type of ["importmap", "speculationrules"]) {
+    it("should warn on disallowed attributes on importmap, speculationrules, and data block scripts", () => {
+      for (const type of ["importmap", "speculationrules", "application/ld+json"]) {
         const clean = createElement(`<script type="${type}">{}</script>`);
         assert.strictEqual(hasValidationWarning(clean, adapter), false);
 
-        for (const attr of ["src", "async", "defer", "nomodule", "crossorigin", "integrity", "referrerpolicy"]) {
-          const val = attr === "src" ? '="/a.json"' : attr === "crossorigin" ? '="anonymous"' : "";
+        for (const attr of [
+          "src",
+          "async",
+          "defer",
+          "nomodule",
+          "crossorigin",
+          "integrity",
+          "referrerpolicy",
+          "blocking",
+          "fetchpriority",
+        ]) {
+          const val =
+            attr === "src"
+              ? '="/a.json"'
+              : attr === "crossorigin"
+                ? '="anonymous"'
+                : attr === "blocking"
+                  ? '="render"'
+                  : attr === "fetchpriority"
+                    ? '="high"'
+                    : "";
           const el = createElement(`<script type="${type}" ${attr}${val}>{}</script>`);
           assert.strictEqual(hasValidationWarning(el, adapter), true, `${type} should disallow ${attr}`);
           assert.strictEqual(getCustomValidations(el, adapter).ruleId, "valid-script");

@@ -23,7 +23,7 @@ function hasWidthDescriptor(srcset) {
   return srcset.split(",").some((candidate) => {
     const parts = candidate.trim().split(/\s+/);
     // First part is the URL; subsequent parts are descriptors
-    return parts.slice(1).some((descriptor) => /^\d+w$/i.test(descriptor));
+    return parts.slice(1).some((descriptor) => /^[1-9]\d*w$/.test(descriptor));
   });
 }
 
@@ -38,11 +38,18 @@ export function validateLink(element, adapter) {
 
   const hasRel = adapter.hasAttribute(element, "rel");
   const hasItemprop = adapter.hasAttribute(element, "itemprop");
+  const hasProperty = adapter.hasAttribute(element, "property");
 
-  if (!hasRel && !hasItemprop) {
-    warnings.push("A <link> element must have either a rel attribute or an itemprop attribute.");
+  if (!hasRel && !hasItemprop && !hasProperty) {
+    warnings.push("A <link> element must have a rel, itemprop, or property attribute.");
   } else if (hasRel && hasItemprop) {
     warnings.push("A <link> element must not have both rel and itemprop attributes.");
+  }
+
+  const hasHref = adapter.hasAttribute(element, "href");
+  const hasImageSrcset = adapter.hasAttribute(element, "imagesrcset");
+  if (!hasHref && !hasImageSrcset) {
+    warnings.push("A <link> element must have an href or imagesrcset attribute.");
   }
 
   const relTokens = getRelTokens(element, adapter);
@@ -58,7 +65,6 @@ export function validateLink(element, adapter) {
     warnings.push('The as attribute is only valid on <link> elements with rel="preload" or rel="modulepreload".');
   }
 
-  const hasImageSrcset = adapter.hasAttribute(element, "imagesrcset");
   const hasImageSizes = adapter.hasAttribute(element, "imagesizes");
   const asLower = adapter.getAttribute(element, "as")?.trim().toLowerCase();
   const isImagePreload = isPreload && asLower === "image";

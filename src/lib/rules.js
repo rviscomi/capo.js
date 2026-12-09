@@ -287,16 +287,18 @@ export function isSyncStyles(element, adapter) {
   }
 
   if (tagName === "link") {
+    const media = adapter.getAttribute(element, "media");
+    const isPrintMedia = Boolean(media && media.toLowerCase().trim() === "print");
     const relTokens = getRelTokens(element, adapter);
     if (relTokens.includes("expect") && hasBlockingRender(element, adapter)) {
-      return true;
+      return !isPrintMedia;
     }
-    if (relTokens.includes("stylesheet") && !relTokens.includes("alternate")) {
-      const media = adapter.getAttribute(element, "media");
-      if (media && media.toLowerCase().trim() === "print") {
-        return false;
-      }
-      return true;
+    if (
+      relTokens.includes("stylesheet") &&
+      !relTokens.includes("alternate") &&
+      !adapter.hasAttribute(element, "disabled")
+    ) {
+      return !isPrintMedia;
     }
   }
 

@@ -1,7 +1,11 @@
+import { getScriptKind } from "../rules.js";
+
 /**
  * @typedef {import('../../adapters/adapter.js').AdapterInterface} AdapterInterface
  * @typedef {import('../validation.js').CustomValidationResult} CustomValidationResult
  */
+
+const INLINE_MODULE_URL_RE = /\bimport\b|\bexport\b[\s\S]*?\bfrom\b/;
 
 /**
  * @param {any} element
@@ -13,7 +17,7 @@ export function isBase(element, adapter) {
 }
 
 /**
- * Check if an element has a URL-taking attribute affected by <base href>.
+ * Check if an element has a URL-taking attribute or resolves relative URLs affected by <base href>.
  * @param {any} element
  * @param {AdapterInterface} adapter
  * @returns {boolean}
@@ -24,7 +28,20 @@ function hasUrlAttribute(element, adapter) {
     return adapter.hasAttribute(element, "href") || adapter.hasAttribute(element, "imagesrcset");
   }
   if (tagName === "script") {
-    return adapter.hasAttribute(element, "src");
+    if (adapter.hasAttribute(element, "src")) {
+      return true;
+    }
+    const kind = getScriptKind(element, adapter);
+    if (kind === "importmap") {
+      return true;
+    }
+    if (kind === "module" && INLINE_MODULE_URL_RE.test(adapter.getTextContent(element))) {
+      return true;
+    }
+    return false;
+  }
+  if (tagName === "style") {
+    return /@import/i.test(adapter.getTextContent(element));
   }
   if (tagName === "meta") {
     const httpEquiv = adapter.getAttribute(element, "http-equiv");
@@ -32,6 +49,9 @@ function hasUrlAttribute(element, adapter) {
       const content = adapter.getAttribute(element, "content") || "";
       return /\burl\s*=/i.test(content);
     }
+  }
+  if (tagName === "noscript") {
+    return adapter.getChildren(element).some((child) => hasUrlAttribute(child, adapter));
   }
   return false;
 }

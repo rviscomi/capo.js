@@ -29,6 +29,7 @@ export {
   isTitle,
   isPreconnect,
   isHighPriorityPreload,
+  hasBlockingRender,
   isAsyncScript,
   isImportStyles,
   isSyncScript,

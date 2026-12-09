@@ -402,8 +402,19 @@ describe("rules.js", () => {
       );
     });
 
-    it('should NOT detect link rel="expect" without blocking="render"', () => {
+    it('should NOT detect link rel="expect" without blocking="render" or with media="print"', () => {
       assert.strictEqual(isSyncStyles(createElement('<link rel="expect" href="#hero">'), adapter), false);
+      assert.strictEqual(
+        isSyncStyles(createElement('<link rel="expect" href="#hero" media="print" blocking="render">'), adapter),
+        false,
+      );
+    });
+
+    it("should NOT detect disabled link stylesheets", () => {
+      assert.strictEqual(
+        isSyncStyles(createElement('<link rel="stylesheet" href="styles.css" disabled>'), adapter),
+        false,
+      );
     });
   });
 

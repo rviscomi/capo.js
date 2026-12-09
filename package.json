@@ -144,7 +144,7 @@
     "test:watch": "node --test --watch tests/*.test.js tests/**/*.test.js",
     "test:coverage": "node --test --experimental-test-coverage tests/*.test.js tests/**/*.test.js",
     "test:rules": "node --test tests/lib/rules.test.js",
-    "test:validation": "node --test tests/lib/validation.test.js",
+    "test:validation": "node --test tests/lib/validation.test.js tests/lib/html-spec-validations.test.js",
     "test:integration": "node --test tests/integration/*.test.js",
     "format:check": "prettier --check .",
     "format": "prettier --write ."

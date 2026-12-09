@@ -5,7 +5,17 @@ import { getScriptKind } from "../rules.js";
  * @typedef {import('../validation.js').CustomValidationResult} CustomValidationResult
  */
 
-const DISALLOWED_DATA_BLOCK_ATTRS = ["src", "async", "defer", "nomodule", "crossorigin", "integrity", "referrerpolicy"];
+const DISALLOWED_DATA_BLOCK_ATTRS = [
+  "src",
+  "async",
+  "defer",
+  "nomodule",
+  "crossorigin",
+  "integrity",
+  "referrerpolicy",
+  "blocking",
+  "fetchpriority",
+];
 
 /**
  * @param {any} element
@@ -30,6 +40,7 @@ export function validateScript(element, adapter) {
   const hasAsync = adapter.hasAttribute(element, "async");
   const hasDefer = adapter.hasAttribute(element, "defer");
   const hasNomodule = adapter.hasAttribute(element, "nomodule");
+  const hasBlocking = adapter.hasAttribute(element, "blocking");
 
   if (kind === "classic" && !hasSrc) {
     if (hasAsync) {
@@ -37,6 +48,11 @@ export function validateScript(element, adapter) {
     }
     if (hasDefer) {
       warnings.push("The defer attribute must not be specified on an inline classic <script> without a src attribute.");
+    }
+    if (hasBlocking) {
+      warnings.push(
+        "The blocking attribute must not be specified on an inline classic <script> without a src attribute.",
+      );
     }
   }
 
@@ -51,11 +67,12 @@ export function validateScript(element, adapter) {
     }
   }
 
-  if (kind === "importmap" || kind === "speculationrules") {
+  if (kind === "importmap" || kind === "speculationrules" || kind === "non-js") {
     const disallowed = DISALLOWED_DATA_BLOCK_ATTRS.filter((attr) => adapter.hasAttribute(element, attr));
     if (disallowed.length > 0) {
+      const targetDesc = kind === "non-js" ? "a data block <script>" : `a <script type="${kind}">`;
       warnings.push(
-        `The ${disallowed.join(", ")} attribute${disallowed.length > 1 ? "s" : ""} must not be specified on a <script type="${kind}"> element.`,
+        `The ${disallowed.join(", ")} attribute${disallowed.length > 1 ? "s" : ""} must not be specified on ${targetDesc} element.`,
       );
     }
   }

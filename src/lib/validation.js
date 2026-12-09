@@ -239,15 +239,6 @@ export function getValidationWarnings(head, adapter) {
       elements: titleElements,
     });
   }
-  for (const titleElement of titleElements) {
-    if (!adapter.getTextContent(titleElement)?.trim()) {
-      validationWarnings.push({
-        ruleId: "valid-title",
-        warning: "The <title> element must not be empty or whitespace-only.",
-        element: titleElement,
-      });
-    }
-  }
 
   // Check for meta viewport
   const metaViewport = children.filter((child) => {

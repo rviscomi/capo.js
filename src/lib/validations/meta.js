@@ -1,4 +1,4 @@
-import { isMetaCSP, isOriginTrial } from "../rules.js";
+import { getRelTokens, getScriptKind, isMetaCSP, isOriginTrial } from "../rules.js";
 import { isContentType } from "./content-type.js";
 import { isDefaultStyle } from "./default-style.js";
 import { isMetaTextScale } from "./text-scale.js";
@@ -9,10 +9,27 @@ import { isMetaViewport } from "./viewport.js";
  * @typedef {import('../validation.js').CustomValidationResult} CustomValidationResult
  */
 
-const META_KIND_ATTRIBUTES = ["name", "http-equiv", "charset", "itemprop"];
+const META_EXCLUSIVE_ATTRIBUTES = ["name", "http-equiv", "charset", "itemprop"];
+
+const FETCHING_LINK_RELS = new Set([
+  "stylesheet",
+  "preload",
+  "modulepreload",
+  "prefetch",
+  "prerender",
+  "icon",
+  "apple-touch-icon",
+  "apple-touch-icon-precomposed",
+  "mask-icon",
+  "fluid-icon",
+  "manifest",
+  "compression-dictionary",
+]);
+
+const INLINE_MODULE_FETCH_RE = /\bimport\b|\bexport\b[\s\S]*?\bfrom\b/;
 
 /**
- * Check if an element initiates a subresource fetch.
+ * Check if an element initiates an HTTP subresource fetch affected by referrer policy.
  * @param {any} element
  * @param {AdapterInterface} adapter
  * @returns {boolean}
@@ -20,10 +37,30 @@ const META_KIND_ATTRIBUTES = ["name", "http-equiv", "charset", "itemprop"];
 function initiatesSubresourceFetch(element, adapter) {
   const tagName = adapter.getTagName(element);
   if (tagName === "link") {
-    return adapter.hasAttribute(element, "href") || adapter.hasAttribute(element, "imagesrcset");
+    if (!adapter.hasAttribute(element, "href") && !adapter.hasAttribute(element, "imagesrcset")) {
+      return false;
+    }
+    if (adapter.hasAttribute(element, "disabled")) {
+      return false;
+    }
+    const relTokens = getRelTokens(element, adapter);
+    return relTokens.some((token) => FETCHING_LINK_RELS.has(token));
   }
   if (tagName === "script") {
-    return adapter.hasAttribute(element, "src");
+    const kind = getScriptKind(element, adapter);
+    if ((kind === "classic" || kind === "module") && adapter.hasAttribute(element, "src")) {
+      return true;
+    }
+    if (kind === "module" && INLINE_MODULE_FETCH_RE.test(adapter.getTextContent(element))) {
+      return true;
+    }
+    return false;
+  }
+  if (tagName === "style") {
+    return /@import/i.test(adapter.getTextContent(element));
+  }
+  if (tagName === "noscript") {
+    return adapter.getChildren(element).some((child) => initiatesSubresourceFetch(child, adapter));
   }
   return false;
 }
@@ -88,21 +125,24 @@ export function validateMeta(element, adapter, parentElement = null) {
   /** @type {any} */
   let payload = null;
 
-  const presentKindAttrs = META_KIND_ATTRIBUTES.filter((attr) => adapter.hasAttribute(element, attr));
-
-  if (presentKindAttrs.length === 0) {
-    warnings.push("A <meta> element must specify exactly one of name, http-equiv, charset, or itemprop.");
-  } else if (presentKindAttrs.length > 1) {
-    warnings.push(
-      `A <meta> element must specify only one of name, http-equiv, charset, or itemprop. Found: ${presentKindAttrs.join(", ")}.`,
-    );
-  }
-
   const hasContent = adapter.hasAttribute(element, "content");
   const hasCharset = adapter.hasAttribute(element, "charset");
   const hasName = adapter.hasAttribute(element, "name");
   const hasHttpEquiv = adapter.hasAttribute(element, "http-equiv");
   const hasItemprop = adapter.hasAttribute(element, "itemprop");
+  const hasProperty = adapter.hasAttribute(element, "property");
+
+  const presentExclusiveAttrs = META_EXCLUSIVE_ATTRIBUTES.filter((attr) => adapter.hasAttribute(element, attr));
+
+  if (presentExclusiveAttrs.length === 0 && !hasProperty) {
+    warnings.push("A <meta> element must specify one of name, http-equiv, charset, itemprop, or property.");
+  } else if (presentExclusiveAttrs.length > 1) {
+    warnings.push(
+      `A <meta> element must specify only one of name, http-equiv, charset, or itemprop. Found: ${presentExclusiveAttrs.join(", ")}.`,
+    );
+  } else if (hasProperty && (hasCharset || hasHttpEquiv)) {
+    warnings.push(`A <meta> element must not combine property with ${hasCharset ? "charset" : "http-equiv"}.`);
+  }
 
   if (hasCharset && hasContent) {
     warnings.push("The content attribute must not be specified on a <meta charset> element.");
@@ -118,8 +158,15 @@ export function validateMeta(element, adapter, parentElement = null) {
     isContentType(element, adapter) ||
     httpEquivLower === "refresh";
 
-  if ((hasName || hasHttpEquiv || hasItemprop) && !hasContent && !contentCheckedElsewhere) {
-    warnings.push("The content attribute must be specified on <meta> elements with name, http-equiv, or itemprop.");
+  if (
+    (hasName || hasHttpEquiv || hasItemprop || hasProperty) &&
+    !hasCharset &&
+    !hasContent &&
+    !contentCheckedElsewhere
+  ) {
+    warnings.push(
+      "The content attribute must be specified on <meta> elements with name, http-equiv, itemprop, or property.",
+    );
   }
 
   const nameLower = adapter.getAttribute(element, "name")?.toLowerCase();
