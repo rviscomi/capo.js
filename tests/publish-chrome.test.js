@@ -282,5 +282,28 @@ describe("publish-chrome", () => {
         message: /Publish failed \(HTTP 400\)/,
       });
     });
+
+    it("surfaces HTTP status and raw body when API returns non-JSON error (e.g. HTML 502)", async () => {
+      const config = getConfig(VALID_ENV);
+      globalThis.fetch = async () =>
+        /** @type {Response} */ ({
+          ok: false,
+          status: 502,
+          text: async () => "<html>Bad Gateway</html>",
+        });
+
+      await assert.rejects(() => publishItem("token-123", config), {
+        message: /Publish failed \(HTTP 502\): <html>Bad Gateway<\/html>/,
+      });
+    });
+
+    it("trims and URL-encodes publisherId and extensionId in config URLs", () => {
+      const config = getConfig({
+        ...VALID_ENV,
+        CHROME_PUBLISHER_ID: " pub-123 \n",
+        CHROME_EXTENSION_ID: " ext/456 ",
+      });
+      assert.equal(config.itemPath, "publishers/pub-123/items/ext%2F456");
+    });
   });
 });

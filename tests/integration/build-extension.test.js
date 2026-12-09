@@ -345,6 +345,37 @@ describe("build-extension", () => {
         assert.ok(!fs.existsSync(path.join(distDir, "chrome", "manifest.json")));
         assert.ok(!fs.existsSync(path.join(distDir, "firefox", "manifest.json")));
       });
+
+      it("should exclude dotfiles and README.md from copied extension files", () => {
+        const srcDir = createTestSource({
+          "manifest.json": JSON.stringify({ manifest_version: 3 }),
+          ".DS_Store": "junk",
+          "README.md": "# docs",
+          "images/.DS_Store": "nested junk",
+          "capo.html": "<html></html>",
+        });
+        const distDir = path.join(tmpDir, "dist");
+
+        buildExtension({ src: srcDir, dist: distDir, zip: false });
+
+        assert.ok(!fs.existsSync(path.join(distDir, "chrome", ".DS_Store")));
+        assert.ok(!fs.existsSync(path.join(distDir, "chrome", "README.md")));
+        assert.ok(!fs.existsSync(path.join(distDir, "chrome", "images", ".DS_Store")));
+        assert.ok(fs.existsSync(path.join(distDir, "chrome", "capo.html")));
+      });
+
+      it("should zip safely when dist path contains spaces", () => {
+        const srcDir = createTestSource({
+          "manifest.json": JSON.stringify({ manifest_version: 3, name: "Test" }),
+          "capo.html": "<html></html>",
+        });
+        const distDir = path.join(tmpDir, "dist with spaces");
+
+        buildExtension({ src: srcDir, dist: distDir, zip: true });
+
+        assert.ok(fs.existsSync(path.join(distDir, "chrome.zip")));
+        assert.ok(fs.existsSync(path.join(distDir, "firefox.zip")));
+      });
     });
   });
 });

@@ -40,25 +40,42 @@ function sanitizeForStorage(obj, io) {
   return obj;
 }
 
+const MAX_ELEMENT_HTML_LENGTH = 50_000;
+
 /**
  * @param {IO} io
- * @returns {Promise<{ actual: Array<{ weight: number, color: string, selector: string, html: string, isValid: boolean, customValidations: any }> }>}
+ * @param {Options} options
+ * @returns {Promise<{ url: string, error?: string, actual: Array<{ weight: number, color: string, selector: string, html: string, isValid: boolean, customValidations: any }> }>}
  */
-async function run(io) {
+async function run(io, options) {
   await io.init();
   const headElement = io.getHead();
+  if (!headElement) {
+    return {
+      url: document.location.href,
+      error: "No <head> element found on this page.",
+      actual: [],
+    };
+  }
+
   const adapter = new BrowserAdapter();
-  const result = analyzeHead(headElement, adapter);
+  const validationEnabled = options.isValidationEnabled();
+  const result = analyzeHead(headElement, adapter, {
+    includeValidation: validationEnabled,
+    includeCustomValidations: validationEnabled,
+  });
 
   const headWeights = io.logAnalysis(result);
 
   return {
+    url: document.location.href,
     actual: headWeights.map(({ element, weight, isValid, customValidations }) => {
+      const rawHtml = element.innerHTML || "";
       return {
         weight,
         color: io.getColor(weight),
         selector: io.stringifyElement(element),
-        html: element.innerHTML,
+        html: rawHtml.length > MAX_ELEMENT_HTML_LENGTH ? "" : rawHtml,
         isValid: Boolean(isValid),
         customValidations: sanitizeForStorage(customValidations, io),
       };
@@ -83,13 +100,21 @@ async function init() {
 
   const { click } = await chrome.storage.local.get("click");
   if (click) {
+    io.isStaticHead = true;
     io.logElementFromSelector(JSON.parse(click));
     await chrome.storage.local.remove("click");
   } else {
-    const data = await run(io);
-    await chrome.storage.local.set({
-      data: data,
-    });
+    const data = await run(io, options);
+    try {
+      await chrome.storage.local.set({ data });
+    } catch {
+      // Fall back to storing without element innerHTML if storage quota is exceeded
+      const compactData = {
+        ...data,
+        actual: data.actual.map((item) => ({ ...item, html: "" })),
+      };
+      await chrome.storage.local.set({ data: compactData });
+    }
   }
 }
 

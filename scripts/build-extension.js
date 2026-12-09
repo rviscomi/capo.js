@@ -1,13 +1,13 @@
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
-import { execSync } from "child_process";
+import { execFileSync } from "child_process";
 
 const DEFAULT_SRC = "src/extension";
 const DEFAULT_DIST = "dist";
 
-// Files to exclude from copying (Parcel handles these)
-const EXCLUDE = ["capo.js", "options.js"];
+// Files to exclude from copying (Parcel handles JS bundles; docs/dotfiles shouldn't ship in extensions)
+const EXCLUDE = ["capo.js", "options.js", "README.md"];
 
 /**
  * @param {string} src
@@ -19,6 +19,9 @@ export function copyDir(src, dest, srcBase = src) {
   const entries = fs.readdirSync(src, { withFileTypes: true });
 
   for (let entry of entries) {
+    if (entry.name.startsWith(".")) {
+      continue;
+    }
     if (src === srcBase && EXCLUDE.includes(entry.name)) {
       continue;
     }
@@ -111,16 +114,12 @@ export function buildExtension({ src = DEFAULT_SRC, dist = DEFAULT_DIST, zip = t
 
   // 4. Zip the extensions
   if (zip) {
-    try {
-      console.log("Zipping extensions...");
-      // -r: recursive, -q: quiet, -FS: sync (update/delete as needed)
-      execSync(`cd ${distChrome} && zip -r -q ../chrome.zip .`);
-      console.log("Created dist/chrome.zip");
-      execSync(`cd ${distFirefox} && zip -r -q ../firefox.zip .`);
-      console.log("Created dist/firefox.zip");
-    } catch (error) {
-      console.error("Failed to zip extensions:", /** @type {Error} */ (error).message);
-    }
+    console.log("Zipping extensions...");
+    // -r: recursive, -q: quiet, -FS: sync (update/delete as needed)
+    execFileSync("zip", ["-r", "-q", "-FS", "../chrome.zip", "."], { cwd: distChrome });
+    console.log("Created dist/chrome.zip");
+    execFileSync("zip", ["-r", "-q", "-FS", "../firefox.zip", "."], { cwd: distFirefox });
+    console.log("Created dist/firefox.zip");
   }
 }
 

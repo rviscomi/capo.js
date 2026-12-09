@@ -1,38 +1,79 @@
 init();
 
 /**
- * @returns {Promise<chrome.scripting.InjectionTarget>}
+ * @returns {Promise<{ target: chrome.scripting.InjectionTarget, url?: string } | null>}
  */
 async function getCurrentTab() {
   let [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab) {
     [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   }
-  return { tabId: tab?.id || 0 };
+  if (tab?.id == null || tab.id === chrome.tabs.TAB_ID_NONE) {
+    return null;
+  }
+  return { target: { tabId: tab.id }, url: tab.url };
+}
+
+/**
+ * @param {string} message
+ */
+function showStatus(message) {
+  const statusEl = document.getElementById("status");
+  if (statusEl) {
+    statusEl.textContent = message;
+    statusEl.hidden = false;
+  }
 }
 
 /**
  * @returns {Promise<void>}
  */
 async function init() {
+  document.body.addEventListener("click", handleCapoClick);
+
+  const tabInfo = await getCurrentTab();
+  if (!tabInfo) {
+    showStatus("No active tab available to inspect.");
+    return;
+  }
+
+  let rendered = false;
+  /** @param {any} result */
+  const renderIfMatching = (result) => {
+    if (!result) return;
+    if (result.url && tabInfo.url && result.url !== tabInfo.url) {
+      return;
+    }
+    rendered = true;
+    print(result);
+  };
+
   chrome.storage.onChanged.addListener((changes) => {
     console.log("Storage changed", changes);
     const { data } = changes;
     if (data?.newValue) {
-      print(data.newValue);
+      renderIfMatching(data.newValue);
     }
   });
 
   await chrome.storage.local.remove("data");
 
-  await chrome.scripting.executeScript({
-    target: await getCurrentTab(),
-    files: ["capo.js"],
-  });
+  try {
+    await chrome.scripting.executeScript({
+      target: tabInfo.target,
+      files: ["capo.js"],
+    });
+  } catch (err) {
+    console.error("Failed to inspect page:", err);
+    showStatus("Capo cannot inspect this page.");
+    return;
+  }
 
-  const { data } = await chrome.storage.local.get("data");
-  if (data) {
-    print(data);
+  if (!rendered) {
+    const { data } = await chrome.storage.local.get("data");
+    if (data) {
+      renderIfMatching(data);
+    }
   }
 }
 
@@ -41,11 +82,24 @@ async function init() {
  */
 function print(result) {
   console.log("Data", result);
+  const statusEl = document.getElementById("status");
   const actualEl = document.getElementById("actual");
   const sortedEl = document.getElementById("sorted");
 
   if (actualEl) actualEl.textContent = "";
   if (sortedEl) sortedEl.textContent = "";
+
+  if (result.error) {
+    showStatus(result.error);
+    return;
+  }
+
+  if (statusEl) statusEl.hidden = true;
+
+  if (!Array.isArray(result.actual) || result.actual.length === 0) {
+    showStatus("No <head> elements found on this page.");
+    return;
+  }
 
   let frag = document.createDocumentFragment();
   for (let r of result.actual) {
@@ -61,7 +115,6 @@ function print(result) {
     frag.appendChild(getCapoHeadElement(r));
   }
   if (sortedEl) sortedEl.appendChild(frag);
-  document.body.addEventListener("click", handleCapoClick);
 }
 
 /**
@@ -106,8 +159,10 @@ async function handleCapoClick(event) {
       customValidations,
     }),
   });
+  const tabInfo = await getCurrentTab();
+  if (!tabInfo) return;
   await chrome.scripting.executeScript({
-    target: await getCurrentTab(),
+    target: tabInfo.target,
     files: ["capo.js"],
   });
 }

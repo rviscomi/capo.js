@@ -36,32 +36,54 @@ export function getConfig(env = process.env) {
     throw new Error(`Missing required environment variables: ${missingEnv.join(", ")}`);
   }
 
-  const {
-    CHROME_CLIENT_ID: clientId,
-    CHROME_CLIENT_SECRET: clientSecret,
-    CHROME_REFRESH_TOKEN: refreshToken,
-    CHROME_PUBLISHER_ID: publisherId,
-    CHROME_EXTENSION_ID: extensionId,
-  } = env;
+  const clientId = /** @type {string} */ (env.CHROME_CLIENT_ID).trim();
+  const clientSecret = /** @type {string} */ (env.CHROME_CLIENT_SECRET).trim();
+  const refreshToken = /** @type {string} */ (env.CHROME_REFRESH_TOKEN).trim();
+  const publisherId = /** @type {string} */ (env.CHROME_PUBLISHER_ID).trim();
+  const extensionId = /** @type {string} */ (env.CHROME_EXTENSION_ID).trim();
 
-  const itemPath = `publishers/${publisherId}/items/${extensionId}`;
+  const itemPath = `publishers/${encodeURIComponent(publisherId)}/items/${encodeURIComponent(extensionId)}`;
   const uploadUrl = `https://chromewebstore.googleapis.com/upload/v2/${itemPath}:upload`;
   const baseUrl = `https://chromewebstore.googleapis.com/v2/${itemPath}`;
   const statusUrl = `${baseUrl}:fetchStatus`;
   const publishUrl = `${baseUrl}:publish`;
 
   return {
-    clientId: /** @type {string} */ (clientId),
-    clientSecret: /** @type {string} */ (clientSecret),
-    refreshToken: /** @type {string} */ (refreshToken),
-    publisherId: /** @type {string} */ (publisherId),
-    extensionId: /** @type {string} */ (extensionId),
+    clientId,
+    clientSecret,
+    refreshToken,
+    publisherId,
+    extensionId,
     itemPath,
     uploadUrl,
     baseUrl,
     statusUrl,
     publishUrl,
   };
+}
+
+/**
+ * Safely read and parse a JSON response body, preserving HTTP status and raw text on non-JSON errors.
+ * @param {Response} res
+ * @param {string} errorPrefix
+ * @returns {Promise<any>}
+ */
+async function readJsonResponse(res, errorPrefix) {
+  const rawText = await res.text();
+  let data;
+  try {
+    data = rawText ? JSON.parse(rawText) : null;
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    const details = data !== null ? JSON.stringify(data, null, 2) : rawText || "(empty body)";
+    throw new Error(`${errorPrefix} (HTTP ${res.status}): ${details}`);
+  }
+  if (data === null) {
+    throw new Error(`${errorPrefix} (HTTP ${res.status}): Expected JSON response, got: ${rawText}`);
+  }
+  return data;
 }
 
 /**
@@ -85,12 +107,10 @@ export async function getAccessToken(config) {
     body: params.toString(),
   });
 
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Failed to obtain access token (HTTP ${res.status}): ${errText}`);
+  const data = await readJsonResponse(res, "Failed to obtain access token");
+  if (typeof data.access_token !== "string" || data.access_token.length === 0) {
+    throw new Error(`Failed to obtain access token: missing access_token in response`);
   }
-
-  const data = await res.json();
   return data.access_token;
 }
 
@@ -106,12 +126,7 @@ export async function fetchStatus(accessToken, config) {
     },
   });
 
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(`Status check failed (HTTP ${res.status}): ${JSON.stringify(data, null, 2)}`);
-  }
-
-  return data;
+  return readJsonResponse(res, "Status check failed");
 }
 
 /**
@@ -163,10 +178,7 @@ export async function uploadPackage(
     body: zipBuffer,
   });
 
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(`Package upload failed (HTTP ${res.status}): ${JSON.stringify(data, null, 2)}`);
-  }
+  const data = await readJsonResponse(res, "Package upload failed");
 
   if (data.uploadState === "IN_PROGRESS") {
     console.log("⏳ Upload accepted and processing asynchronously...");
@@ -199,10 +211,7 @@ export async function publishItem(accessToken, config) {
     body: JSON.stringify({}),
   });
 
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(`Publish failed (HTTP ${res.status}): ${JSON.stringify(data, null, 2)}`);
-  }
+  const data = await readJsonResponse(res, "Publish failed");
 
   console.log("✅ Item submitted to Chrome Web Store successfully:", data);
   return data;
