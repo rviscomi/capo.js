@@ -57,6 +57,9 @@ function unescapeCSS(str) {
  * @property {string[]} styles
  */
 
+const HTML_TOKEN_RE =
+  /(<!--[\s\S]*?-->)|(<(script|style|title|textarea|xmp)(?=[\s>/])(?:"[^"]*"|'[^']*'|[^>"'])*>[\s\S]*?<\/\3\s*>)|(<\/?)head(?=[\s>/])((?:"[^"]*"|'[^']*'|[^>"'])*>)|(<\/?[a-zA-Z][^\s>/]*(?:"[^"]*"|'[^']*'|[^>"'])*>)/gi;
+
 export class IO {
   /**
    * @param {Document|null} document
@@ -73,18 +76,42 @@ export class IO {
   }
 
   /**
+   * Check whether an HTML string contains an actual `<head>` opening tag
+   * (ignoring comments, rawtext elements like `<script>`, and quoted attribute values).
+   * @param {string} html
+   * @returns {boolean}
+   */
+  static hasHeadTag(html) {
+    HTML_TOKEN_RE.lastIndex = 0;
+    let match;
+    while ((match = HTML_TOKEN_RE.exec(html)) !== null) {
+      if (match[4] !== undefined && match[4] === "<") {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
    * @param {string} html
    * @returns {string}
    */
   static formatStaticHeadHTML(html) {
-    const withoutComments = html.replace(/<!--[\s\S]*?-->/g, "");
-    if (/<head(?=[\s>/])/i.test(withoutComments)) {
-      return html.replace(/(<!--[\s\S]*?-->)|(<\/?)head(?=[\s>/])/gi, (match, comment, open) => {
-        if (comment) {
-          return comment;
+    let hasOpenHead = false;
+    const rewritten = html.replace(
+      HTML_TOKEN_RE,
+      (match, comment, rawBlock, _rawTag, headPrefix, headRest, otherTag) => {
+        if (comment || rawBlock || otherTag) {
+          return match;
         }
-        return `${open}static-head`;
-      });
+        if (headPrefix === "<") {
+          hasOpenHead = true;
+        }
+        return `${headPrefix}static-head${headRest}`;
+      },
+    );
+    if (hasOpenHead) {
+      return rewritten;
     }
     return `<static-head>${html}</static-head>`;
   }
@@ -101,9 +128,11 @@ export class IO {
    * @param {string} html
    */
   initFromHTML(html) {
-    const formattedHtml = IO.formatStaticHeadHTML(html.trim());
+    const rawHtml = String(html);
+    const formattedHtml = IO.formatStaticHeadHTML(rawHtml.trim());
     const parser = new (this.document?.defaultView?.DOMParser || DOMParser)();
     const staticDoc = parser.parseFromString(formattedHtml, "text/html");
+    /** @type {any} */ (staticDoc).__capoRawHTML = rawHtml;
     this.initFromStaticHead(staticDoc.querySelector("static-head") || staticDoc.head);
   }
 
@@ -121,11 +150,12 @@ export class IO {
     }
 
     try {
-      let html = await this.getStaticHTML();
-      if (/<head[\s>]/i.test(html)) {
-        html = IO.formatStaticHeadHTML(html);
+      const rawHtml = await this.getStaticHTML();
+      if (rawHtml && IO.hasHeadTag(rawHtml)) {
+        const formattedHtml = IO.formatStaticHeadHTML(rawHtml);
         const parser = new (this.document?.defaultView?.DOMParser || DOMParser)();
-        const staticDoc = parser.parseFromString(html, "text/html");
+        const staticDoc = parser.parseFromString(formattedHtml, "text/html");
+        /** @type {any} */ (staticDoc).__capoRawHTML = rawHtml;
         const staticHead = staticDoc.querySelector("static-head");
 
         if (staticHead) {
@@ -155,6 +185,16 @@ export class IO {
   async getStaticHTML() {
     const url = this.document?.location.href || "";
     const response = await fetch(url);
+    if (response.ok === false) {
+      return "";
+    }
+    const contentType = response.headers?.get?.("content-type");
+    if (contentType) {
+      const mediaType = contentType.split(";")[0].trim().toLowerCase();
+      if (mediaType && mediaType !== "text/html" && mediaType !== "application/xhtml+xml") {
+        return "";
+      }
+    }
     return await response.text();
   }
 
@@ -287,7 +327,7 @@ export class IO {
     const headWeights = result.weights.map((w) => {
       const customValidation = result.customValidations.find((v) => v.element === w.element);
       const validationWarning = result.validationWarnings.find(
-        (v) => v.element === w.element || (v.elements && v.elements.includes(w.element)),
+        (v) => v.element === w.element || (v.elements && v.elements.indexOf(w.element) > 0),
       );
       const isElementValid = !customValidation && !validationWarning;
       return {

@@ -60,6 +60,7 @@ export function mockConsole() {
     warn: (/** @type {any[]} */ ...args) => logs.push({ type: "warn", args }),
     error: (/** @type {any[]} */ ...args) => logs.push({ type: "error", args }),
     group: (/** @type {any[]} */ ...args) => logs.push({ type: "group", args }),
+    groupCollapsed: (/** @type {any[]} */ ...args) => logs.push({ type: "groupCollapsed", args }),
     groupEnd: () => logs.push({ type: "groupEnd", args: [] }),
     getLogs: () => logs,
     clear: () => (logs.length = 0),

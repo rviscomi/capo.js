@@ -881,5 +881,34 @@ describe("validation.js", () => {
         ),
       );
     });
+
+    it("should ignore disabled stylesheets and nomodule scripts in no-unnecessary-preload, flag 2nd+ duplicate preloads, and allow art-directed media preloads", () => {
+      const { head } = createDocument(`
+        <link rel="preload" as="style" href="/dark-theme.css">
+        <link rel="stylesheet" href="/dark-theme.css" disabled>
+        <link rel="preload" as="script" href="/legacy.js">
+        <script src="/legacy.js" nomodule></script>
+        <link rel="preload" as="font" type="font/woff2" href="/font.woff2" crossorigin>
+        <link rel="preload" as="font" type="font/woff2" href="/font.woff2" crossorigin>
+        <link rel="preload" as="image" media="(width < 480px)" href="/hero.png" imagesrcset="/hero-sm.png 480w" imagesizes="100vw">
+        <link rel="preload" as="image" media="(width >= 480px)" href="/hero.png" imagesrcset="/hero-lg.png 1200w" imagesizes="100vw">
+        <link rel="preload" as="image" imagesrcset="/glow.webp 1x, /glow@2x.webp 2x">
+        <link rel="preload" as="image" imagesrcset="/glow.webp 1x, /glow@2x.webp 2x">
+      `);
+      const preloads = head.querySelectorAll(PRELOAD_SELECTOR);
+      assert.strictEqual(preloads.length, 8);
+      // Disabled stylesheet & nomodule script do not make preloads redundant
+      assert.strictEqual(hasValidationWarning(preloads[0], adapter), false);
+      assert.strictEqual(hasValidationWarning(preloads[1], adapter), false);
+      // Duplicate font preload: first is valid, second is flagged
+      assert.strictEqual(hasValidationWarning(preloads[2], adapter), false);
+      assert.strictEqual(hasValidationWarning(preloads[3], adapter), true);
+      // Responsive image preloads with distinct media/imagesrcset sharing fallback href are both valid
+      assert.strictEqual(hasValidationWarning(preloads[4], adapter), false);
+      assert.strictEqual(hasValidationWarning(preloads[5], adapter), false);
+      // Duplicate imagesrcset-only preloads: first is valid, second is flagged
+      assert.strictEqual(hasValidationWarning(preloads[6], adapter), false);
+      assert.strictEqual(hasValidationWarning(preloads[7], adapter), true);
+    });
   });
 });

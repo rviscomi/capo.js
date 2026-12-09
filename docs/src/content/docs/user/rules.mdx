@@ -244,4 +244,4 @@ The [Speculation Rules API](https://developer.mozilla.org/docs/Web/HTML/Element/
 
 Any other elements found in the `<head>` that don't match the above categories are given the lowest weight.
 
-This includes elements like Open Graph tags (`<meta property="og:title">`), description tags (`<meta name="description">`), icons (`<link rel="icon">`), and other elements that don't affect the loading or rendering of the page. capo.js recommends placing these at the very bottom of the `<head>`.
+This includes elements like Open Graph tags (`<meta property="og:title">`), description tags (`<meta name="description">`), icons (`<link rel="icon">`), legacy `nomodule` fallback scripts (`<script nomodule src="...">`), inert `<link>` placeholders lacking `href`/`imagesrcset`, and other elements that don't affect the loading or rendering of the page. capo.js recommends placing these at the very bottom of the `<head>`.

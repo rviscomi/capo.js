@@ -396,6 +396,30 @@ describe("BrowserAdapter", () => {
       const liveMeta = liveDom.window.document.querySelector("meta");
       assert.equal(adapter.getCharacterPosition(staticMeta), adapter.getCharacterPosition(liveMeta));
     });
+
+    it("should preserve pre-html comments and match exact raw UTF-8 byte offsets via IO.initFromHTML", async () => {
+      setup();
+      const { IO } = await import("../../src/lib/io.js");
+      const { Options } = await import("../../src/lib/options.js");
+
+      const licenseBanner = `<!-- ${"Copyright 2026 Example Corp. ".repeat(40)} -->`;
+      const rawHtml = `\n      ${licenseBanner}\n      <!doctype html>\n      <html\n        lang="en-US"\n        data-theme="light dark"\n      >\n        <head>\n          <meta charset="UTF-8" />\n          <title>MDN-like</title>\n        </head>\n        <body></body>\n      </html>`;
+
+      const io = new IO(document, new Options());
+      io.initFromHTML(rawHtml);
+      const meta = io.getHead().querySelector("meta[charset]");
+
+      const rawTagEnd = rawHtml.indexOf('<meta charset="UTF-8" />') + '<meta charset="UTF-8" />'.length;
+      const expectedBytes = new TextEncoder().encode(rawHtml.slice(0, rawTagEnd)).byteLength;
+      assert.ok(expectedBytes > 1024, "Raw offset should exceed 1024 bytes due to leading comment and whitespace");
+      assert.equal(adapter.getCharacterPosition(meta), expectedBytes);
+
+      // Direct JSDOM (without IO) should also count comments before <html>
+      const directDom = new JSDOM(`${licenseBanner}<!DOCTYPE html><html><head><meta charset="utf-8"></head></html>`);
+      const directMeta = directDom.window.document.querySelector("meta");
+      const directPos = adapter.getCharacterPosition(directMeta);
+      assert.ok(directPos !== null && directPos > 1024);
+    });
   });
 
   describe("stringify", () => {

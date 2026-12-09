@@ -11,6 +11,26 @@ import { isMetaViewport } from "./viewport.js";
 
 const META_EXCLUSIVE_ATTRIBUTES = ["name", "http-equiv", "charset", "itemprop"];
 
+const VALID_REFERRER_POLICIES = new Set([
+  "",
+  "no-referrer",
+  "no-referrer-when-downgrade",
+  "same-origin",
+  "origin",
+  "strict-origin",
+  "origin-when-cross-origin",
+  "strict-origin-when-cross-origin",
+  "unsafe-url",
+]);
+
+/** @type {Record<string, string>} */
+const LEGACY_REFERRER_POLICIES = {
+  never: "no-referrer",
+  default: "no-referrer-when-downgrade",
+  always: "unsafe-url",
+  "origin-when-crossorigin": "origin-when-cross-origin",
+};
+
 const FETCHING_LINK_RELS = new Set([
   "stylesheet",
   "preload",
@@ -37,7 +57,9 @@ const INLINE_MODULE_FETCH_RE = /\bimport\b|\bexport\b[\s\S]*?\bfrom\b/;
 function initiatesSubresourceFetch(element, adapter) {
   const tagName = adapter.getTagName(element);
   if (tagName === "link") {
-    if (!adapter.hasAttribute(element, "href") && !adapter.hasAttribute(element, "imagesrcset")) {
+    const href = adapter.getAttribute(element, "href");
+    const srcset = adapter.getAttribute(element, "imagesrcset");
+    if ((!href || href.trim() === "") && (!srcset || srcset.trim() === "")) {
       return false;
     }
     if (adapter.hasAttribute(element, "disabled")) {
@@ -48,6 +70,9 @@ function initiatesSubresourceFetch(element, adapter) {
   }
   if (tagName === "script") {
     const kind = getScriptKind(element, adapter);
+    if (kind === "classic" && adapter.hasAttribute(element, "nomodule")) {
+      return false;
+    }
     if ((kind === "classic" || kind === "module") && adapter.hasAttribute(element, "src")) {
       return true;
     }
@@ -206,22 +231,46 @@ export function validateMeta(element, adapter, parentElement = null) {
   }
 
   if (nameLower === "referrer") {
+    if (hasContent) {
+      const rawPolicy = adapter.getAttribute(element, "content") || "";
+      const policy = rawPolicy.trim().toLowerCase();
+      if (policy in LEGACY_REFERRER_POLICIES) {
+        warnings.push(
+          `The referrer policy "${rawPolicy}" is obsolete. Use "${LEGACY_REFERRER_POLICIES[policy]}" instead.`,
+        );
+      } else if (!VALID_REFERRER_POLICIES.has(policy)) {
+        warnings.push(`Unsupported referrer policy "${rawPolicy}".`);
+      }
+    }
+
     const parent = parentElement || adapter.getParent(element);
     if (parent) {
       const children = adapter.getChildren(parent);
       const elementIndex = children.indexOf(element);
       if (elementIndex > 0) {
-        const precedingFetches = children
-          .slice(0, elementIndex)
-          .filter((child) => initiatesSubresourceFetch(child, adapter));
+        const precedingChildren = children.slice(0, elementIndex);
+        const firstMetaReferrer = precedingChildren.find(
+          (child) =>
+            adapter.getTagName(child) === "meta" && adapter.getAttribute(child, "name")?.toLowerCase() === "referrer",
+        );
+        if (firstMetaReferrer) {
+          payload = Object.assign(payload || {}, { firstMetaReferrer });
+          warnings.push('Multiple <meta name="referrer"> elements found; later declarations override earlier ones.');
+        }
+
+        const precedingFetches = precedingChildren.filter((child) => initiatesSubresourceFetch(child, adapter));
         if (precedingFetches.length > 0) {
-          payload = { precedingFetches };
+          payload = Object.assign(payload || {}, { precedingFetches });
           warnings.push(
             'The <meta name="referrer"> element should come before any elements in <head> that initiate subresource fetches (such as <link> or <script src>), as it only applies to fetches initiated after it is processed.',
           );
         }
       }
     }
+  }
+
+  if (adapter.hasAttribute(element, "scheme")) {
+    warnings.push("The scheme attribute on <meta> is obsolete.");
   }
 
   return { ruleId: "valid-meta", warnings, payload };

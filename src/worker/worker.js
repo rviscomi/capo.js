@@ -109,8 +109,30 @@ function validateTargetUrl(rawUrl) {
   return parsed;
 }
 
+const WORKER_HTML_TOKEN_RE =
+  /(<!--[\s\S]*?-->)|(<(script|style|title|textarea|xmp)(?=[\s>/])(?:"[^"]*"|'[^']*'|[^>"'])*>[\s\S]*?<\/\3\s*>)|(<\/head\s*>)|(<\/?[a-zA-Z][^\s>/]*(?:"[^"]*"|'[^']*'|[^>"'])*>)/gi;
+
 /**
- * Read a Response body up to a strict byte limit.
+ * If `html` contains a complete closing `</head>` tag (outside comments, rawtext elements,
+ * and attribute values), return a valid truncated HTML document ending right after `</head>`.
+ * @param {string} html
+ * @returns {string | null}
+ */
+function truncateAfterHeadClose(html) {
+  WORKER_HTML_TOKEN_RE.lastIndex = 0;
+  let match;
+  while ((match = WORKER_HTML_TOKEN_RE.exec(html)) !== null) {
+    if (match[4] !== undefined) {
+      return `${html.slice(0, match.index + match[0].length)}<body></body></html>`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Read a Response body up to a strict byte limit. If the full body exceeds `maxBytes`
+ * but `</head>` has already closed within `maxBytes`, cancel the stream early and return
+ * the truncated document containing the complete `<head>`.
  * @param {Response} response
  * @param {number} maxBytes
  * @param {AbortSignal} [signal]
@@ -118,16 +140,17 @@ function validateTargetUrl(rawUrl) {
  */
 async function readBoundedText(response, maxBytes, signal) {
   const contentLength = response.headers.get("content-length");
-  if (contentLength && Number(contentLength) > maxBytes) {
-    await response.body?.cancel();
-    return { tooLarge: true };
-  }
+  const declaredOversized = Boolean(contentLength && Number(contentLength) > maxBytes);
 
   if (!response.body) {
+    if (declaredOversized) {
+      return { tooLarge: true };
+    }
     signal?.throwIfAborted();
     const text = await response.text();
     if (new TextEncoder().encode(text).byteLength > maxBytes) {
-      return { tooLarge: true };
+      const truncated = truncateAfterHeadClose(text);
+      return truncated ? { text: truncated } : { tooLarge: true };
     }
     return { text };
   }
@@ -142,14 +165,32 @@ async function readBoundedText(response, maxBytes, signal) {
       signal?.throwIfAborted();
       const { done, value } = await reader.read();
       if (done) break;
-      totalBytes += value.byteLength;
-      if (totalBytes > maxBytes) {
+      const remaining = maxBytes - totalBytes;
+      if (value.byteLength > remaining) {
+        if (remaining > 0) {
+          text += decoder.decode(value.subarray(0, remaining), { stream: false });
+        } else {
+          text += decoder.decode();
+        }
         await reader.cancel();
-        return { tooLarge: true };
+        const truncated = truncateAfterHeadClose(text);
+        return truncated ? { text: truncated } : { tooLarge: true };
       }
+      totalBytes += value.byteLength;
       text += decoder.decode(value, { stream: true });
+      if (declaredOversized) {
+        const truncated = truncateAfterHeadClose(text);
+        if (truncated) {
+          await reader.cancel();
+          return { text: truncated };
+        }
+      }
     }
     text += decoder.decode();
+    if (declaredOversized) {
+      const truncated = truncateAfterHeadClose(text);
+      return truncated ? { text: truncated } : { tooLarge: true };
+    }
     return { text };
   } finally {
     reader.releaseLock();

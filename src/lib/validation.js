@@ -381,7 +381,7 @@ export function getCustomValidations(element, adapter, parentElement = null, pag
   }
 
   if (isLink(element, adapter)) {
-    results.push(validateLink(element, adapter));
+    results.push(validateLink(element, adapter, parentElement, pageOrigin));
   }
 
   if (isScript(element, adapter)) {

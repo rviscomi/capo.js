@@ -181,6 +181,23 @@ describe("IO", () => {
         "<static-head><!-- <head> --><title>T</title></static-head>",
       );
     });
+
+    it("should not mutate <head> inside <script>, <style>, <title>, or quoted attributes, nor swallow </head> on <!-- in <script>", () => {
+      const redditLike =
+        '<html><head><script>throw Error("Deferred script in <head> must have a nonce");</script></head><body data-note="The <head> element"></body></html>';
+      assert.strictEqual(
+        IO.formatStaticHeadHTML(redditLike),
+        '<html><static-head><script>throw Error("Deferred script in <head> must have a nonce");</script></static-head><body data-note="The <head> element"></body></html>',
+      );
+
+      const legacyScriptComment =
+        '<!DOCTYPE html><html><head><title>T</title><script><!--\nconsole.log("hi");\n</script></head><body><div>Body</div><!-- end --></body></html>';
+      const { document } = createDocument("");
+      const io = new IO(document, new Options(), mockConsole());
+      io.initFromHTML(legacyScriptComment);
+      const children = Array.from(io.getHead().children).map((el) => el.tagName.toLowerCase());
+      assert.deepStrictEqual(children, ["title", "script"]);
+    });
   });
 
   describe("input immutability and null safety", () => {
@@ -269,6 +286,77 @@ describe("IO", () => {
 
       assert.strictEqual(io.isStaticHead, false);
       assert.strictEqual(io.getHead(), null);
+    });
+
+    it("should fall back to document.head when static fetch returns HTTP 403/404 HTML or non-HTML content-type", async () => {
+      const { document } = createDocument(
+        '<title>Live Page</title><meta name="viewport" content="width=device-width">',
+        {
+          useStaticHead: false,
+        },
+      );
+      const io403 = new IO(document, new Options(), mockConsole());
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = async () =>
+        /** @type {Response} */ ({
+          ok: false,
+          status: 403,
+          headers: new Headers({ "content-type": "text/html; charset=utf-8" }),
+          text: async () =>
+            '<html><head><title>Just a moment...</title><meta http-equiv="refresh" content="360"></head></html>',
+        });
+
+      try {
+        await io403.init();
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+
+      assert.strictEqual(io403.isStaticHead, false);
+      assert.strictEqual(io403.getHead(), document.head);
+      assert.strictEqual(io403.getHead()?.querySelector("title")?.textContent, "Live Page");
+
+      const ioJson = new IO(document, new Options(), mockConsole());
+      globalThis.fetch = async () =>
+        /** @type {Response} */ ({
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          text: async () => '{"html":"<head><title>JSON</title></head>"}',
+        });
+
+      try {
+        await ioJson.init();
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+
+      assert.strictEqual(ioJson.isStaticHead, false);
+      assert.strictEqual(ioJson.getHead(), document.head);
+    });
+
+    it("should mark only duplicate occurrences (2nd+) as invalid in logAnalysis, matching hasValidationWarning", async () => {
+      const { analyzeHead } = await import("../../src/analyzer.js");
+      const { BrowserAdapter } = await import("../../src/adapters/browser.js");
+      const { hasValidationWarning } = await import("../../src/lib/validation.js");
+      const adapter = new BrowserAdapter();
+      const { document } = createDocument("");
+      const io = new IO(document, new Options(), mockConsole());
+      io.initFromHTML(
+        '<title>First</title><title>Second</title><meta name="viewport" content="width=device-width"><meta name="viewport" content="width=device-width">',
+      );
+      const head = io.getHead();
+      const result = analyzeHead(head, adapter);
+      const logged = io.logAnalysis(result);
+
+      assert.strictEqual(logged.length, 4);
+      for (const entry of logged) {
+        assert.strictEqual(entry.isValid, !hasValidationWarning(entry.element, adapter));
+      }
+      assert.strictEqual(logged[0].isValid, true);
+      assert.strictEqual(logged[1].isValid, false);
+      assert.strictEqual(logged[2].isValid, true);
+      assert.strictEqual(logged[3].isValid, false);
     });
   });
 });

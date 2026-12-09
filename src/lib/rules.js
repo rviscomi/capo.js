@@ -105,6 +105,92 @@ const JS_MIME_TYPES = new Set([
 ]);
 
 /**
+ * Valid `as` potential-destination keywords per WHATWG Fetch / HTML specs.
+ */
+export const VALID_PRELOAD_AS_DESTINATIONS = new Set([
+  "audio",
+  "audioworklet",
+  "document",
+  "embed",
+  "fetch",
+  "font",
+  "frame",
+  "iframe",
+  "image",
+  "json",
+  "manifest",
+  "object",
+  "paintworklet",
+  "report",
+  "script",
+  "serviceworker",
+  "sharedworker",
+  "style",
+  "track",
+  "video",
+  "webidentity",
+  "worker",
+  "xslt",
+]);
+
+export const SCRIPT_LIKE_DESTINATIONS = new Set([
+  "audioworklet",
+  "paintworklet",
+  "script",
+  "serviceworker",
+  "sharedworker",
+  "worker",
+]);
+
+/**
+ * @param {any} element
+ * @param {AdapterInterface} adapter
+ * @returns {boolean}
+ */
+function hasNonEmptyHref(element, adapter) {
+  const href = adapter.getAttribute(element, "href");
+  return Boolean(href && href.trim() !== "");
+}
+
+/**
+ * Check whether a `<link>` with `preload` or `modulepreload` will actually initiate a fetch.
+ * @param {any} element
+ * @param {AdapterInterface} adapter
+ * @param {string[]} relTokens
+ * @returns {boolean}
+ */
+function isEffectivePreload(element, adapter, relTokens) {
+  const hasHref = hasNonEmptyHref(element, adapter);
+  const asAttr = adapter.getAttribute(element, "as");
+  const asLower = asAttr?.trim().toLowerCase();
+
+  if (relTokens.includes("modulepreload")) {
+    if (!hasHref) {
+      return false;
+    }
+    if (asLower === undefined || asLower === "") {
+      return true;
+    }
+    return SCRIPT_LIKE_DESTINATIONS.has(asLower);
+  }
+
+  if (relTokens.includes("preload")) {
+    if (!asLower || !VALID_PRELOAD_AS_DESTINATIONS.has(asLower)) {
+      return false;
+    }
+    if (hasHref) {
+      return true;
+    }
+    if (asLower === "image") {
+      const srcset = adapter.getAttribute(element, "imagesrcset");
+      return Boolean(srcset && srcset.trim() !== "");
+    }
+  }
+
+  return false;
+}
+
+/**
  * Tokenize a link element's rel attribute per HTML spec (ASCII whitespace-separated).
  * @param {any} element
  * @param {AdapterInterface} adapter
@@ -171,7 +257,7 @@ export function isHighPriorityPreload(element, adapter) {
   }
 
   const relTokens = getRelTokens(element, adapter);
-  if (!relTokens.includes("preload") && !relTokens.includes("modulepreload")) {
+  if (!isEffectivePreload(element, adapter, relTokens)) {
     return false;
   }
 
@@ -191,7 +277,9 @@ export function isPreconnect(element, adapter) {
   }
 
   const relTokens = getRelTokens(element, adapter);
-  return relTokens.includes("preconnect") || isHighPriorityPreload(element, adapter);
+  return (
+    (relTokens.includes("preconnect") && hasNonEmptyHref(element, adapter)) || isHighPriorityPreload(element, adapter)
+  );
 }
 
 /**
@@ -206,6 +294,9 @@ export function isAsyncScript(element, adapter) {
   }
   const kind = getScriptKind(element, adapter);
   if (kind !== "classic" && kind !== "module") {
+    return false;
+  }
+  if (kind === "classic" && adapter.hasAttribute(element, "nomodule")) {
     return false;
   }
   if (hasBlockingRender(element, adapter)) {
@@ -250,6 +341,10 @@ export function isSyncScript(element, adapter) {
     return false;
   }
 
+  if (kind === "classic" && adapter.hasAttribute(element, "nomodule")) {
+    return false;
+  }
+
   if (hasBlockingRender(element, adapter)) {
     return true;
   }
@@ -287,6 +382,9 @@ export function isSyncStyles(element, adapter) {
   }
 
   if (tagName === "link") {
+    if (!hasNonEmptyHref(element, adapter)) {
+      return false;
+    }
     const media = adapter.getAttribute(element, "media");
     const isPrintMedia = Boolean(media && media.toLowerCase().trim() === "print");
     const relTokens = getRelTokens(element, adapter);
@@ -317,7 +415,7 @@ export function isPreload(element, adapter) {
   }
 
   const relTokens = getRelTokens(element, adapter);
-  return relTokens.includes("preload") || relTokens.includes("modulepreload");
+  return isEffectivePreload(element, adapter, relTokens);
 }
 
 /**
@@ -333,6 +431,10 @@ export function isDeferScript(element, adapter) {
 
   const kind = getScriptKind(element, adapter);
   if (kind !== "classic" && kind !== "module") {
+    return false;
+  }
+
+  if (kind === "classic" && adapter.hasAttribute(element, "nomodule")) {
     return false;
   }
 
@@ -360,7 +462,7 @@ export function isPrefetchPrerender(element, adapter) {
     return getScriptKind(element, adapter) === "speculationrules";
   }
 
-  if (tagName !== "link") {
+  if (tagName !== "link" || !hasNonEmptyHref(element, adapter)) {
     return false;
   }
 
