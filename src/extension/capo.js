@@ -83,8 +83,11 @@ async function init() {
 
   const { click } = await chrome.storage.local.get("click");
   if (click) {
-    io.logElementFromSelector(JSON.parse(click));
     await chrome.storage.local.remove("click");
+    const parsedClick = JSON.parse(click);
+    if (parsedClick?.selector) {
+      io.logElementFromSelector(parsedClick);
+    }
   } else {
     const data = await run(io);
     await chrome.storage.local.set({

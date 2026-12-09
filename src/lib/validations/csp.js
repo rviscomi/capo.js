@@ -38,10 +38,14 @@ export function validateCSP(element, adapter) {
 
   /** @type {Record<string, string>} */
   const directives = Object.fromEntries(
-    content.split(/\s*;\s*/).map((directive) => {
-      const [key, ...value] = directive.split(" ");
-      return [key, value.join(" ")];
-    }),
+    content
+      .trim()
+      .split(/\s*;\s*/)
+      .filter(Boolean)
+      .map((directive) => {
+        const [key, ...value] = directive.trim().split(/\s+/);
+        return [key.toLowerCase(), value.join(" ")];
+      }),
   );
   payload = payload ?? {};
   payload.directives = directives;

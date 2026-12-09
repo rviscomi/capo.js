@@ -23,6 +23,8 @@ import { AdapterInterface } from "./adapter.js";
  * const result = analyzeHead(head, adapter);
  */
 export class BrowserAdapter extends AdapterInterface {
+  /** @type {WeakMap<object, { content: string, children: any[] }>} */
+  #noscriptCache = new WeakMap();
   /**
    * Check if node is an Element (not text, comment, etc.)
    * @override
@@ -115,15 +117,30 @@ export class BrowserAdapter extends AdapterInterface {
       return [];
     }
     if (this.getTagName(node) === "noscript") {
+      if (node.children && node.children.length > 0) {
+        return Array.from(node.children);
+      }
       const content = node.innerHTML || "";
       if (content.trim()) {
+        const cached = this.#noscriptCache.get(node);
+        if (cached && cached.content === content) {
+          return cached.children;
+        }
         const doc = node.ownerDocument || (typeof document !== "undefined" ? document : null);
-        if (doc) {
-          const temp = doc.createElement("div");
-          temp.innerHTML = content;
-          return Array.from(temp.children);
+        if (doc?.implementation?.createHTMLDocument) {
+          try {
+            const inertDoc = doc.implementation.createHTMLDocument("");
+            const temp = inertDoc.createElement("div");
+            temp.innerHTML = content;
+            const children = Array.from(temp.children);
+            this.#noscriptCache.set(node, { content, children });
+            return children;
+          } catch {
+            return [];
+          }
         }
       }
+      return [];
     }
     if (!node.children) {
       return [];
@@ -183,12 +200,49 @@ export class BrowserAdapter extends AdapterInterface {
    * @returns {number | null}
    */
   getCharacterPosition(node) {
-    if (!node || !node.ownerDocument || !node.ownerDocument.documentElement) {
+    if (
+      !node ||
+      !node.ownerDocument ||
+      !node.ownerDocument.documentElement ||
+      (typeof node.ownerDocument.documentElement.contains === "function" &&
+        !node.ownerDocument.documentElement.contains(node))
+    ) {
       return null;
     }
     const outerHTML = node.ownerDocument.documentElement.outerHTML;
-    if (outerHTML && node.outerHTML) {
-      return outerHTML.indexOf(node.outerHTML) + node.outerHTML.length;
+    const targetHTML = node.outerHTML;
+    if (outerHTML && targetHTML) {
+      let occurrence = 0;
+      if (node.tagName && typeof node.ownerDocument.querySelectorAll === "function") {
+        for (const el of node.ownerDocument.querySelectorAll(node.tagName)) {
+          if (el === node) {
+            break;
+          }
+          if (el.outerHTML === targetHTML) {
+            occurrence++;
+          }
+        }
+      }
+
+      let searchFrom = 0;
+      let idx = -1;
+      for (let i = 0; i <= occurrence; i++) {
+        idx = outerHTML.indexOf(targetHTML, searchFrom);
+        if (idx === -1) {
+          return null;
+        }
+        searchFrom = idx + targetHTML.length;
+      }
+
+      const doctype = node.ownerDocument.doctype;
+      const doctypePrefix = doctype ? `<!DOCTYPE ${doctype.name}>` : "";
+      let prefix = doctypePrefix + outerHTML.slice(0, idx + targetHTML.length);
+      if (typeof node.ownerDocument.querySelector === "function" && node.ownerDocument.querySelector("static-head")) {
+        prefix = prefix
+          .replace(/<head><\/head><body>(?=<static-head[\s>/])/i, "")
+          .replace(/(<\/?)static-head(?=[\s>/])/gi, "$1head");
+      }
+      return new TextEncoder().encode(prefix).byteLength;
     }
     return null;
   }

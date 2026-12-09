@@ -4,6 +4,15 @@
  */
 
 /**
+ * Parse a decimal viewport number (rejecting empty strings and JS hex/binary/octal/Infinity literals).
+ * @param {string} raw
+ * @returns {number}
+ */
+function parseViewportNumber(raw) {
+  return /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(raw) ? Number(raw) : NaN;
+}
+
+/**
  * @param {any} element
  * @param {AdapterInterface} adapter
  * @returns {boolean}
@@ -40,9 +49,8 @@ export function validateMetaViewport(element, adapter) {
         const name = adapter.getAttribute(child, "name");
         return name?.toLowerCase() === "viewport";
       });
-      const firstMetaViewport = viewportElements.find((/** @type {any} */ el) => el !== element);
-      if (firstMetaViewport) {
-        payload = { firstMetaViewport };
+      if (viewportElements.length > 1 && viewportElements[0] !== element) {
+        payload = { firstMetaViewport: viewportElements[0] };
         warnings.push(
           "Another meta viewport element has already been declared. Having multiple viewport settings can lead to unexpected behavior.",
         );
@@ -51,7 +59,7 @@ export function validateMetaViewport(element, adapter) {
     }
   }
 
-  const content = adapter.getAttribute(element, "content")?.toLowerCase();
+  const content = adapter.getAttribute(element, "content")?.toLowerCase().trim();
   if (!content) {
     warnings.push("Invalid viewport. The content attribute must be set.");
     return { ruleId: "valid-meta-viewport", warnings, payload };
@@ -59,62 +67,76 @@ export function validateMetaViewport(element, adapter) {
 
   /** @type {Record<string, string>} */
   const directives = Object.fromEntries(
-    content.split(",").map((directive) => {
-      const [key, value] = directive.split("=");
-      return [key?.trim(), value?.trim()];
-    }),
+    content
+      .split(",")
+      .map((directive) => {
+        const [key, value] = directive.split("=");
+        return [key?.trim(), value?.trim() ?? ""];
+      })
+      .filter(([key]) => Boolean(key)),
   );
+
+  if (Object.keys(directives).length === 0) {
+    warnings.push("Invalid viewport. The content attribute must be set.");
+    return { ruleId: "valid-meta-viewport", warnings, payload };
+  }
 
   if ("width" in directives) {
     const width = directives["width"];
-    if (Number(width) < 1 || Number(width) > 10000) {
-      warnings.push(`Invalid width "${width}". Numeric values must be between 1 and 10000.`);
-    } else if (width !== "device-width") {
-      warnings.push(`Invalid width "${width}".`);
+    if (width !== "device-width") {
+      const numericWidth = parseViewportNumber(width);
+      if (Number.isNaN(numericWidth)) {
+        warnings.push(`Invalid width "${width}".`);
+      } else if (numericWidth < 1 || numericWidth > 10000) {
+        warnings.push(`Invalid width "${width}". Numeric values must be between 1 and 10000.`);
+      }
     }
   }
 
   if ("height" in directives) {
     const height = directives["height"];
-    if (Number(height) < 1 || Number(height) > 10000) {
-      warnings.push(`Invalid height "${height}". Numeric values must be between 1 and 10000.`);
-    } else if (height !== "device-height") {
-      warnings.push(`Invalid height "${height}".`);
+    if (height !== "device-height") {
+      const numericHeight = parseViewportNumber(height);
+      if (Number.isNaN(numericHeight)) {
+        warnings.push(`Invalid height "${height}".`);
+      } else if (numericHeight < 1 || numericHeight > 10000) {
+        warnings.push(`Invalid height "${height}". Numeric values must be between 1 and 10000.`);
+      }
     }
   }
 
   if ("initial-scale" in directives) {
-    const initialScale = Number(directives["initial-scale"]);
-    if (isNaN(initialScale)) {
-      warnings.push(`Invalid initial zoom level "${directives["initial-scale"]}". Values must be numeric.`);
-    }
-    if (initialScale < 0.1 || initialScale > 10) {
+    const raw = directives["initial-scale"];
+    const initialScale = parseViewportNumber(raw);
+    if (Number.isNaN(initialScale)) {
+      warnings.push(`Invalid initial zoom level "${raw}". Values must be numeric.`);
+    } else if (initialScale < 0.1 || initialScale > 10) {
       warnings.push(`Invalid initial zoom level "${initialScale}". Values must be between 0.1 and 10.`);
     }
   }
 
   if ("minimum-scale" in directives) {
-    const minimumScale = Number(directives["minimum-scale"]);
-    if (isNaN(minimumScale)) {
-      warnings.push(`Invalid minimum zoom level "${directives["minimum-scale"]}". Values must be numeric.`);
-    }
-    if (minimumScale < 0.1 || minimumScale > 10) {
+    const raw = directives["minimum-scale"];
+    const minimumScale = parseViewportNumber(raw);
+    if (Number.isNaN(minimumScale)) {
+      warnings.push(`Invalid minimum zoom level "${raw}". Values must be numeric.`);
+    } else if (minimumScale < 0.1 || minimumScale > 10) {
       warnings.push(`Invalid minimum zoom level "${minimumScale}". Values must be between 0.1 and 10.`);
     }
   }
 
   if ("maximum-scale" in directives) {
-    const maxScale = Number(directives["maximum-scale"]);
-    if (isNaN(maxScale)) {
-      warnings.push(`Invalid maximum zoom level "${directives["maximum-scale"]}". Values must be numeric.`);
-    }
-    if (maxScale < 0.1 || maxScale > 10) {
-      warnings.push(`Invalid maximum zoom level "${maxScale}". Values must be between 0.1 and 10.`);
-    }
-    if (maxScale < 2) {
-      warnings.push(
-        `Disabling zoom levels under 2x can cause accessibility issues. Found "maximum-scale=${directives["maximum-scale"]}".`,
-      );
+    const raw = directives["maximum-scale"];
+    const maxScale = parseViewportNumber(raw);
+    if (Number.isNaN(maxScale)) {
+      warnings.push(`Invalid maximum zoom level "${raw}". Values must be numeric.`);
+    } else {
+      if (maxScale < 0.1 || maxScale > 10) {
+        warnings.push(`Invalid maximum zoom level "${maxScale}". Values must be between 0.1 and 10.`);
+      }
+      if (maxScale < 2) {
+        warnings.push(`Disabling zoom levels under 2x can cause accessibility issues. Found "maximum-scale=${raw}".`);
+      }
     }
   }
 

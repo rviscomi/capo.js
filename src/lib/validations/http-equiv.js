@@ -104,6 +104,7 @@ export function validateHttpEquiv(element, adapter) {
     case "theme-color":
     case "color-scheme":
     case "viewport":
+    case "text-scale":
     case "creator":
     case "googlebot":
     case "publisher":

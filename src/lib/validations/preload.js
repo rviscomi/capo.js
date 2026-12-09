@@ -1,3 +1,5 @@
+import { getRelTokens, getScriptKind } from "../rules.js";
+
 /**
  * @typedef {import('../../adapters/adapter.js').AdapterInterface} AdapterInterface
  * @typedef {import('../validation.js').CustomValidationResult} CustomValidationResult
@@ -22,8 +24,17 @@ export function findElementWithSource(parent, sourceUrl, excludeElement, adapter
     const tagName = adapter.getTagName(child);
 
     if (tagName === "link") {
-      const rel = adapter.getAttribute(child, "rel");
-      if (rel && /\b(preload|modulepreload)\b/i.test(rel)) {
+      const relTokens = getRelTokens(child, adapter);
+      if (
+        relTokens.includes("preload") ||
+        relTokens.includes("modulepreload") ||
+        !relTokens.includes("stylesheet") ||
+        relTokens.includes("alternate")
+      ) {
+        continue;
+      }
+      const media = adapter.getAttribute(child, "media");
+      if (media && media.toLowerCase().trim() === "print") {
         continue;
       }
 
@@ -34,6 +45,10 @@ export function findElementWithSource(parent, sourceUrl, excludeElement, adapter
     }
 
     if (tagName === "script") {
+      const kind = getScriptKind(child, adapter);
+      if (kind !== "classic" && kind !== "module") {
+        continue;
+      }
       const src = adapter.getAttribute(child, "src");
       if (src === sourceUrl) {
         return child;
@@ -55,9 +70,8 @@ export function isUnnecessaryPreload(element, adapter, parentElement = null) {
   if (tagName !== "link") {
     return false;
   }
-  const rel = adapter.getAttribute(element, "rel");
-  const relLower = rel?.toLowerCase();
-  if (relLower !== "preload" && relLower !== "modulepreload") {
+  const relTokens = getRelTokens(element, adapter);
+  if (!relTokens.includes("preload") && !relTokens.includes("modulepreload")) {
     return false;
   }
   const href = adapter.getAttribute(element, "href");
@@ -82,8 +96,8 @@ export function isInvalidFontPreload(element, adapter) {
   if (tagName !== "link") {
     return false;
   }
-  const rel = adapter.getAttribute(element, "rel");
-  if (rel?.toLowerCase() !== "preload") {
+  const relTokens = getRelTokens(element, adapter);
+  if (!relTokens.includes("preload")) {
     return false;
   }
   const as = adapter.getAttribute(element, "as");
