@@ -255,7 +255,15 @@ describe("BrowserAdapter", () => {
       assert.equal(siblings.length, 2);
       assert.equal(adapter.getTagName(siblings[0]), "meta");
       assert.equal(adapter.getTagName(siblings[1]), "link");
+      assert.deepEqual(adapter.getSiblings(dom.window.document.documentElement), []);
       assert.deepEqual(adapter.getSiblings(null), []);
+    });
+
+    it("should return empty array when element is the only child", () => {
+      setup();
+      const dom = new JSDOM(`<!DOCTYPE html><html><head><meta charset="utf-8"></head></html>`);
+      const meta = dom.window.document.head.querySelector("meta");
+      assert.deepEqual(adapter.getSiblings(meta), []);
     });
   });
 

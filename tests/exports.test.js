@@ -7,6 +7,9 @@ import { describe, it } from "node:test";
 import assert from "node:assert";
 import fs from "node:fs";
 import { createRequire } from "node:module";
+import { JSDOM } from "jsdom";
+
+const NON_LIBRARY_DIRS = ["extension", "web", "worker"];
 
 describe("Package Exports", () => {
   it("should export core analyzer functions via package entry", async () => {
@@ -57,11 +60,24 @@ describe("Package Exports", () => {
 
   it("should resolve every ESM subpath declared in package.json exports", async () => {
     const pkg = JSON.parse(await fs.promises.readFile(new URL("../package.json", import.meta.url), "utf8"));
-    for (const subpath of Object.keys(pkg.exports)) {
+    const tsconfig = JSON.parse(await fs.promises.readFile(new URL("../tsconfig.json", import.meta.url), "utf8"));
+
+    assert.ok(fs.existsSync(new URL(`../${pkg.module}`, import.meta.url)), `Missing module entry ${pkg.module}`);
+
+    /** @type {Record<string, string[]>} */
+    const expectedPaths = {};
+    for (const [subpath, cond] of Object.entries(pkg.exports)) {
       const specifier = subpath === "." ? pkg.name : `${pkg.name}${subpath.slice(1)}`;
+      expectedPaths[specifier] = [cond.import.default];
       const mod = await import(specifier);
       assert.ok(Object.keys(mod).length > 0, `Expected exports from ${specifier}`);
     }
+
+    assert.deepStrictEqual(
+      tsconfig.compilerOptions.paths,
+      expectedPaths,
+      "tsconfig.json paths must match package.json exports",
+    );
   });
 
   it("should resolve every CJS subpath with shared class identity when dist/cjs is built", async (t) => {
@@ -77,18 +93,37 @@ describe("Package Exports", () => {
     const pkg = JSON.parse(await fs.promises.readFile(new URL("../package.json", import.meta.url), "utf8"));
     const req = createRequire(import.meta.url);
 
+    assert.ok(fs.existsSync(new URL(`../${pkg.main}`, import.meta.url)), `Missing main entry ${pkg.main}`);
+
+    const cjsPkg = JSON.parse(await fs.promises.readFile(new URL("../dist/cjs/package.json", import.meta.url), "utf8"));
+    assert.strictEqual(cjsPkg.type, "commonjs", "dist/cjs/package.json must declare type: commonjs");
+
     for (const [subpath, cond] of Object.entries(pkg.exports)) {
       const specifier = subpath === "." ? pkg.name : `${pkg.name}${subpath.slice(1)}`;
-      const mod = req(specifier);
-      assert.ok(Object.keys(mod).length > 0, `Expected CJS exports from ${specifier}`);
+      const esmMod = await import(specifier);
+      const cjsMod = req(specifier);
+      assert.ok(Object.keys(cjsMod).length > 0, `Expected CJS exports from ${specifier}`);
+      assert.deepStrictEqual(
+        Object.keys(cjsMod).sort(),
+        Object.keys(esmMod).sort(),
+        `CJS and ESM exports must match for ${specifier}`,
+      );
+      assert.ok(
+        fs.existsSync(new URL(`../${cond.require.default}`, import.meta.url)),
+        `Missing CJS runtime entry for ${subpath}`,
+      );
       assert.ok(
         fs.existsSync(new URL(`../${cond.require.types}`, import.meta.url)),
         `Missing CJS types for ${subpath}`,
       );
     }
 
-    // Verify every emitted .d.ts in dist/cjs has a matching compiled .js sibling
+    // Verify bidirectional .js <-> .d.ts parity in dist/cjs
     const cjsRoot = new URL("../dist/cjs/", import.meta.url);
+    for (const dirName of NON_LIBRARY_DIRS) {
+      assert.ok(!fs.existsSync(new URL(dirName, cjsRoot)), `dist/cjs must not include ${dirName}/`);
+    }
+
     /** @param {URL} dir */
     function checkCjsParity(dir) {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -98,18 +133,33 @@ describe("Package Exports", () => {
         } else if (entry.name.endsWith(".d.ts")) {
           const jsUrl = new URL(entry.name.replace(/\.d\.ts$/, ".js"), dir);
           assert.ok(fs.existsSync(jsUrl), `Missing compiled CJS module for ${entryUrl.pathname}`);
+        } else if (entry.name.endsWith(".js")) {
+          const dtsUrl = new URL(entry.name.replace(/\.js$/, ".d.ts"), dir);
+          assert.ok(fs.existsSync(dtsUrl), `Missing CJS type declaration for ${entryUrl.pathname}`);
         }
       }
     }
     checkCjsParity(cjsRoot);
 
     const root = req("@rviscomi/capo.js");
+    const adapters = req("@rviscomi/capo.js/adapters");
     const browser = req("@rviscomi/capo.js/adapters/browser");
     assert.strictEqual(root.BrowserAdapter, browser.BrowserAdapter, "CJS subpaths must share BrowserAdapter class");
+    assert.strictEqual(root.BrowserAdapter, adapters.BrowserAdapter, "CJS adapters subpath must share BrowserAdapter");
+    assert.strictEqual(
+      root.AdapterInterface,
+      adapters.AdapterInterface,
+      "CJS adapters subpath must share AdapterInterface",
+    );
+    const adapterInstance = new browser.BrowserAdapter();
     assert.ok(
-      new browser.BrowserAdapter() instanceof root.AdapterInterface,
+      adapterInstance instanceof root.AdapterInterface,
       "BrowserAdapter instance must satisfy instanceof AdapterInterface across CJS subpaths",
     );
+
+    const dom = new JSDOM('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Test</title></head></html>');
+    const analysis = root.analyzeHead(dom.window.document.head, adapterInstance);
+    assert.strictEqual(analysis.weights.length, 2, "CJS analyzeHead should analyze head using CJS BrowserAdapter");
   });
 
   it("should emit ESM type declarations for every export when dist/types is built", async (t) => {
@@ -123,6 +173,13 @@ describe("Package Exports", () => {
     }
 
     const pkg = JSON.parse(await fs.promises.readFile(new URL("../package.json", import.meta.url), "utf8"));
+    assert.ok(fs.existsSync(new URL(`../${pkg.types}`, import.meta.url)), `Missing types entry ${pkg.types}`);
+
+    const typesRoot = new URL("../dist/types/", import.meta.url);
+    for (const dirName of NON_LIBRARY_DIRS) {
+      assert.ok(!fs.existsSync(new URL(dirName, typesRoot)), `dist/types must not include ${dirName}/`);
+    }
+
     for (const [subpath, cond] of Object.entries(pkg.exports)) {
       assert.ok(fs.existsSync(new URL(`../${cond.import.types}`, import.meta.url)), `Missing ESM types for ${subpath}`);
     }

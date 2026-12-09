@@ -139,7 +139,7 @@
     "build": "npm run build:cjs && npm run build:types && parcel build && node scripts/build-extension.js",
     "prepublishOnly": "npm run build:cjs && npm run build:types",
     "package:source": "zip -r -q dist/source.zip . -x \"node_modules/*\" \"dist/*\" \".git/*\" \".parcel-cache/*\" \"docs/node_modules/*\" \"docs/.astro/*\" \"docs/dist/*\" \".github/*\" \"*/.DS_Store\" \".DS_Store\"",
-    "build:cjs": "node -e \"import('fs').then(fs => fs.rmSync('dist/cjs', { recursive: true, force: true }))\" && esbuild src/index.js src/analyzer.js src/adapters/*.js src/lib/*.js src/lib/validations/*.js --platform=node --format=cjs --outbase=src --outdir=dist/cjs && tsc -p tsconfig.json --declarationDir dist/cjs && node -e \"import('fs').then(fs => fs.writeFileSync('dist/cjs/package.json', JSON.stringify({ type: 'commonjs' }, null, 2) + '\\n'))\"",
+    "build:cjs": "node scripts/build-cjs.js && tsc -p tsconfig.json --declarationDir dist/cjs",
     "test": "node --test tests/*.test.js tests/**/*.test.js",
     "test:watch": "node --test --watch tests/*.test.js tests/**/*.test.js",
     "test:coverage": "node --test --experimental-test-coverage tests/*.test.js tests/**/*.test.js",
