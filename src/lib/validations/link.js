@@ -122,7 +122,7 @@ export function validateLink(element, adapter, parentElement = null, pageOrigin 
 
   const hasAs = adapter.hasAttribute(element, "as");
   const rawAs = adapter.getAttribute(element, "as");
-  const asLower = rawAs?.trim().toLowerCase();
+  const asLower = rawAs?.toLowerCase();
 
   if (isPreload) {
     if (!hasAs) {

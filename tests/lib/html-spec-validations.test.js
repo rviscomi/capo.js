@@ -394,10 +394,10 @@ describe("HTML spec validation rules", () => {
       assert.strictEqual(hasValidationWarning(preloadNoAs, adapter), true);
       assert.strictEqual((getCustomValidations(preloadNoAs, adapter).warnings || []).length, 1);
 
-      const preloadInvalidAs = createElement('<link rel="preload" as="bogus" href="/a.js">');
-      assert.strictEqual(hasValidationWarning(preloadInvalidAs, adapter), true);
+      const preloadBogusAs = createElement('<link rel="preload" as="bogus" href="/a.js">');
+      assert.strictEqual(hasValidationWarning(preloadBogusAs, adapter), true);
       assert.ok(
-        (getCustomValidations(preloadInvalidAs, adapter).warnings || []).some((w) =>
+        (getCustomValidations(preloadBogusAs, adapter).warnings || []).some((w) =>
           w.includes("not a valid destination"),
         ),
       );
