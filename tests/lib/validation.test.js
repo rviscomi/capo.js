@@ -131,6 +131,17 @@ describe("validation.js", () => {
       assert.ok(viewportWarning);
     });
 
+    it("should detect multiple text-scale elements", () => {
+      const { head } = createDocument(dedent`
+        <meta name="text-scale" content="scale">
+        <meta name="text-scale" content="legacy">
+      `);
+      const warnings = getValidationWarnings(head, adapter);
+      const textScaleWarning = warnings.find((w) => w.warning.includes("text-scale"));
+      assert.ok(textScaleWarning);
+      assert.strictEqual(textScaleWarning.ruleId, "valid-meta-text-scale");
+    });
+
     it("should detect multiple base elements", () => {
       const { head } = createDocument(dedent`
         <base href="/">
@@ -264,6 +275,12 @@ describe("validation.js", () => {
 
     it("should warn about misused name as http-equiv (viewport)", () => {
       const element = createElement('<meta http-equiv="viewport" content="width=device-width">');
+      const { warnings = [] } = getCustomValidations(element, adapter);
+      assert.ok(warnings.some((w) => w.includes("Did you mean") && w.includes("meta[name=")));
+    });
+
+    it("should warn about misused name as http-equiv (text-scale)", () => {
+      const element = createElement('<meta http-equiv="text-scale" content="scale">');
       const { warnings = [] } = getCustomValidations(element, adapter);
       assert.ok(warnings.some((w) => w.includes("Did you mean") && w.includes("meta[name=")));
     });
@@ -403,6 +420,63 @@ describe("validation.js", () => {
       const element = createElement('<meta name="viewport" content="width=device-width, viewport-fit=cover">');
       const { warnings = [] } = getCustomValidations(element, adapter);
       assert.strictEqual(warnings.length, 0);
+    });
+  });
+
+  describe("validateMetaTextScale", () => {
+    it("should warn when no content attribute", () => {
+      const element = createElement('<meta name="text-scale">');
+      const { ruleId, warnings = [] } = getCustomValidations(element, adapter);
+      assert.strictEqual(ruleId, "valid-meta-text-scale");
+      assert.ok(warnings.some((w) => w.includes("content attribute must be set")));
+      assert.strictEqual(hasValidationWarning(element, adapter), true);
+    });
+
+    it("should warn when content attribute is empty", () => {
+      const element = createElement('<meta name="text-scale" content="   ">');
+      const { warnings = [] } = getCustomValidations(element, adapter);
+      assert.ok(warnings.some((w) => w.includes("content attribute must be set")));
+    });
+
+    it("should warn about unsupported value", () => {
+      const element = createElement('<meta name="text-scale" content="auto">');
+      const { warnings = [] } = getCustomValidations(element, adapter);
+      assert.ok(warnings.some((w) => w.includes("Unsupported value") && w.includes("auto")));
+    });
+
+    it('should accept valid "legacy" value', () => {
+      const element = createElement('<meta name="text-scale" content="legacy">');
+      const { ruleId, warnings = [] } = getCustomValidations(element, adapter);
+      assert.strictEqual(ruleId, "valid-meta-text-scale");
+      assert.strictEqual(warnings.length, 0);
+      assert.strictEqual(hasValidationWarning(element, adapter), false);
+    });
+
+    it('should accept valid "scale" value', () => {
+      const element = createElement('<meta name="text-scale" content="scale">');
+      const { ruleId, warnings = [] } = getCustomValidations(element, adapter);
+      assert.strictEqual(ruleId, "valid-meta-text-scale");
+      assert.strictEqual(warnings.length, 0);
+      assert.strictEqual(hasValidationWarning(element, adapter), false);
+    });
+
+    it("should accept case-insensitive and whitespace-padded value", () => {
+      const element = createElement('<meta name="TEXT-SCALE" content=" SCALE ">');
+      const { warnings = [] } = getCustomValidations(element, adapter);
+      assert.strictEqual(warnings.length, 0);
+    });
+
+    it("should warn on duplicate text-scale element", () => {
+      const { head } = createDocument(dedent`
+        <meta name="text-scale" content="scale">
+        <meta name="text-scale" content="scale">
+      `);
+      const elements = adapter.getChildren(head);
+      const first = getCustomValidations(elements[0], adapter);
+      const second = getCustomValidations(elements[1], adapter);
+      assert.strictEqual(first.warnings?.length, 0);
+      assert.ok(second.warnings?.some((w) => w.includes("Another meta text-scale element")));
+      assert.strictEqual(second.payload?.firstMetaTextScale, elements[0]);
     });
   });
 

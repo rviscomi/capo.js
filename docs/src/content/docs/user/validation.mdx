@@ -257,3 +257,19 @@ The `viewport` meta tag is typically used to control the layout of the page on m
 capo.js will log a warning if any unsupported directives are used, or if any of the supported directives are used incorrectly. For example, the `initial-scale` directive must be a positive number between 0.1 and 10 and capo.js will warn if it is not.
 
 Some directives have accessibility implications. For example, the `user-scalable` directive can be set to `no` to prevent users from zooming in on the page. This can be a problem for users with low vision who rely on zooming to read text. capo.js will log a warning if the `user-scalable` directive is set to `no`, or its alias `0`.
+
+## No invalid `text-scale` values
+
+The `text-scale` meta tag controls whether the document opts in to scaling the root element's initial font size to match OS and browser text-size accessibility preferences.
+
+<CapoWidget
+  snippet={`<title>Text Scale Example</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="text-scale" content="auto">`}
+/>
+
+capo.js validates `<meta name="text-scale">` and logs a warning if:
+
+- The `content` attribute is missing or empty
+- The value is not one of the supported keywords (`scale` or `legacy`)
+- Multiple `<meta name="text-scale">` elements are declared in the `<head>`

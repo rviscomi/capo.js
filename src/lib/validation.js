@@ -5,6 +5,7 @@ import { isDefaultStyle, validateDefaultStyle } from "./validations/default-styl
 import { isContentType, validateContentType } from "./validations/content-type.js";
 import { isHttpEquiv, validateHttpEquiv } from "./validations/http-equiv.js";
 import { isMetaViewport, validateMetaViewport } from "./validations/viewport.js";
+import { isMetaTextScale, validateMetaTextScale } from "./validations/text-scale.js";
 import {
   isUnnecessaryPreload,
   validateUnnecessaryPreload,
@@ -149,6 +150,7 @@ export function hasValidationWarning(element, adapter, pageOrigin = null) {
     isMetaCSP(element, adapter) ||
     isDefaultStyle(element, adapter) ||
     isMetaViewport(element, adapter) ||
+    isMetaTextScale(element, adapter) ||
     isContentType(element, adapter) ||
     isHttpEquiv(element, adapter) ||
     isUnnecessaryPreload(element, adapter) ||
@@ -212,6 +214,16 @@ export function getValidationWarnings(head, adapter) {
     });
   }
 
+  // Check for duplicate meta text-scale
+  const metaTextScale = children.filter((child) => isMetaTextScale(child, adapter));
+  if (metaTextScale.length > 1) {
+    validationWarnings.push({
+      ruleId: "valid-meta-text-scale",
+      warning: `Expected at most 1 <meta name=text-scale> element, found ${metaTextScale.length}`,
+      elements: metaTextScale,
+    });
+  }
+
   // Check for invalid elements
   children.forEach((element) => {
     if (isValidElement(element, adapter)) {
@@ -264,6 +276,10 @@ export function getCustomValidations(element, adapter, parentElement = null, pag
 
   if (isMetaViewport(element, adapter)) {
     results.push(validateMetaViewport(element, adapter));
+  }
+
+  if (isMetaTextScale(element, adapter)) {
+    results.push(validateMetaTextScale(element, adapter));
   }
 
   if (isContentType(element, adapter)) {
