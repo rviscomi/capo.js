@@ -48,7 +48,9 @@ export function validateHttpEquiv(element, adapter) {
 
     case "x-dns-prefetch-control":
       if (content === "on") {
-        warnings.push(`DNS prefetching is enabled by default. Setting it to "${content}" has no effect.`);
+        warnings.push(
+          `DNS prefetching is enabled by default in most browsers (though some only enable automatic HTTPS link prefetching when explicitly set to "on"). Setting it to "${content}" is usually unnecessary.`,
+        );
       } else if (content !== "off") {
         warnings.push(
           `This is a non-standard way of disabling DNS prefetching, which is a performance optimization. Found content="${content}". Use content="off" if you have a legitimate security concern, otherwise remove it.`,

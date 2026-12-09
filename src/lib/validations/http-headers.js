@@ -15,11 +15,12 @@ import {
   parseOriginTrialHeader,
   parseStructuredFieldList,
   splitCSPPolicies,
+  splitHeaderList,
 } from "../headers.js";
-import { getRelTokens, getScriptKind } from "../rules.js";
+import { getRelTokens, VALID_PRELOAD_AS_DESTINATIONS } from "../rules.js";
 import { parseCSPDirectives, validateCSPDirectiveSyntax } from "./csp.js";
 import { validateOriginTrialToken } from "./origin-trial.js";
-import { VALID_PRELOAD_AS } from "./preload.js";
+import { UNSUPPORTED_PRELOAD_AS } from "./preload.js";
 
 /**
  * @typedef {import('../../adapters/adapter.js').AdapterInterface} AdapterInterface
@@ -292,7 +293,7 @@ function validateCSPHeaders(headerDisplayName, values, isReportOnly, out) {
 
       if ("report-uri" in directives && !("report-to" in directives)) {
         warnings.push(
-          'The "report-uri" directive is deprecated in CSP3. Consider adding "report-to" alongside or instead of it.',
+          'The "report-uri" directive is deprecated in CSP3. Consider adding "report-to" alongside "report-uri" (keeping "report-uri" for browsers that do not yet support "report-to").',
         );
       }
 
@@ -393,22 +394,48 @@ function validateContentTypeHeaders(values, headNode, adapter, out) {
     return { charset: null, mediaType: null };
   }
 
+  // Expand unquoted comma-separated Content-Type values (e.g. Fetch `Headers` joining repeated wire headers with `, `)
+  /** @type {string[]} */
+  const candidates = [];
+  for (const raw of values) {
+    const parts = splitHeaderList(raw, { preserveEmpty: true });
+    if (parts.length > 1) {
+      candidates.push(...parts);
+    } else {
+      candidates.push(raw);
+    }
+  }
+
   /** @type {string[]} */
   const warnings = [];
 
-  if (values.length > 1) {
-    warnings.push(`Multiple Content-Type headers found (${values.length}); combine into a single Content-Type header.`);
+  if (candidates.length > 1) {
+    warnings.push(
+      `Multiple Content-Type headers found (${candidates.length}); combine into a single Content-Type header.`,
+    );
   }
 
-  // Last Content-Type value takes effect in browsers if duplicated
-  const rawValue = values[values.length - 1];
-  const parsed = parseContentTypeHeader(rawValue);
+  // Browsers use the last valid Content-Type when multiple values are present
+  let effectiveRaw = candidates[candidates.length - 1];
+  let parsed = parseContentTypeHeader(effectiveRaw);
+  if ((!parsed.valid || !parsed.mediaType) && candidates.length > 1) {
+    for (let i = candidates.length - 2; i >= 0; i--) {
+      const candidateParsed = parseContentTypeHeader(candidates[i]);
+      if (candidateParsed.valid && candidateParsed.mediaType) {
+        effectiveRaw = candidates[i];
+        parsed = candidateParsed;
+        break;
+      }
+    }
+  }
+
+  const displayValue = values.length === 1 ? values[0] : effectiveRaw;
 
   if (!parsed.valid || !parsed.mediaType) {
     warnings.push(
       parsed.error
-        ? `Invalid Content-Type header "${previewValue(rawValue)}": ${parsed.error}`
-        : `Invalid Content-Type header value "${previewValue(rawValue)}".`,
+        ? `Invalid Content-Type header "${previewValue(effectiveRaw)}": ${parsed.error}`
+        : `Invalid Content-Type header value "${previewValue(effectiveRaw)}".`,
     );
   } else {
     if (!HTML_MEDIA_TYPES.has(parsed.mediaType)) {
@@ -430,7 +457,7 @@ function validateContentTypeHeaders(values, headNode, adapter, out) {
     out.push({
       ruleId: "valid-content-type-header",
       header: "Content-Type",
-      value: rawValue,
+      value: displayValue,
       warnings,
       payload: { mediaType: parsed.mediaType, charset: parsed.charset },
     });
@@ -440,73 +467,14 @@ function validateContentTypeHeaders(values, headNode, adapter, out) {
 }
 
 /**
- * Find a discoverable `<head>` `<link rel="stylesheet">` or `<script src>` matching a resolved URL.
- * Tracks `<base href>` in document order so elements preceding `<base>` resolve against `docUrl`.
- *
- * @param {any} headNode
- * @param {AdapterInterface} adapter
- * @param {string} resolvedTargetUrl
- * @param {string | null} docUrl
- * @returns {any | null}
- */
-function findDiscoverableHeadElement(headNode, adapter, resolvedTargetUrl, docUrl) {
-  let activeBaseUrl = docUrl;
-  let seenFirstBase = false;
-
-  for (const child of adapter.getChildren(headNode)) {
-    const tagName = adapter.getTagName(child);
-    if (tagName === "base" && !seenFirstBase) {
-      const href = adapter.getAttribute(child, "href");
-      if (href) {
-        seenFirstBase = true;
-        activeBaseUrl = resolveUrl(href, docUrl) || docUrl;
-      }
-      continue;
-    }
-
-    if (tagName === "link") {
-      const relTokens = getRelTokens(child, adapter);
-      if (
-        relTokens.includes("preload") ||
-        relTokens.includes("modulepreload") ||
-        !relTokens.includes("stylesheet") ||
-        relTokens.includes("alternate")
-      ) {
-        continue;
-      }
-      const media = adapter.getAttribute(child, "media");
-      if (media && media.toLowerCase().trim() === "print") {
-        continue;
-      }
-      const href = adapter.getAttribute(child, "href");
-      if (href && resolveUrl(href, activeBaseUrl) === resolvedTargetUrl) {
-        return child;
-      }
-    } else if (tagName === "script") {
-      const kind = getScriptKind(child, adapter);
-      if (kind !== "classic" && kind !== "module") {
-        continue;
-      }
-      const src = adapter.getAttribute(child, "src");
-      if (src && resolveUrl(src, activeBaseUrl) === resolvedTargetUrl) {
-        return child;
-      }
-    }
-  }
-  return null;
-}
-
-/**
  * Validate `Link` HTTP headers (RFC 8288) and return parsed entries for Category 3 checks.
  *
  * @param {string[]} values
- * @param {any} headNode
- * @param {AdapterInterface | null | undefined} adapter
  * @param {string | null} docUrl
  * @param {HeaderValidation[]} out
  * @returns {ParsedLinkEntry[]}
  */
-function validateLinkHeaders(values, headNode, adapter, docUrl, out) {
+function validateLinkHeaders(values, docUrl, out) {
   /** @type {ParsedLinkEntry[]} */
   const parsedEntries = [];
   /** @type {Set<string>} */
@@ -579,8 +547,12 @@ function validateLinkHeaders(values, headNode, adapter, docUrl, out) {
       if (isPreload) {
         if (!asParam) {
           warnings.push('Link rel="preload" must specify a valid "as" parameter.');
-        } else if (!VALID_PRELOAD_AS.has(asParam)) {
+        } else if (!VALID_PRELOAD_AS_DESTINATIONS.has(asParam)) {
           warnings.push(`Invalid Link rel="preload" "as" parameter "${previewValue(String(entry.params.as))}".`);
+        } else if (UNSUPPORTED_PRELOAD_AS.has(asParam)) {
+          warnings.push(
+            `Preloading as="${asParam}" in Link header is not supported by Chromium browsers and will be ignored.`,
+          );
         }
 
         if (asParam === "font" && !("crossorigin" in entry.params)) {
@@ -594,15 +566,6 @@ function validateLinkHeaders(values, headNode, adapter, docUrl, out) {
           warnings.push(`Duplicate preload in Link HTTP headers for ${previewValue(entry.url)}.`);
         } else {
           seenHeaderPreloads.add(resolvedLinkUrl);
-        }
-
-        if (headNode && adapter) {
-          const discoverable = findDiscoverableHeadElement(headNode, adapter, resolvedLinkUrl, docUrl);
-          if (discoverable) {
-            warnings.push(
-              `This preload has little to no effect. ${previewValue(entry.url)} is already discoverable by a <${adapter.getTagName(discoverable)}> element in <head>.`,
-            );
-          }
         }
       }
 
@@ -681,7 +644,7 @@ function validateDnsPrefetchControlHeaders(values, out) {
 
     if (normalized === "on") {
       warnings.push(
-        `DNS prefetching is enabled by default. Setting X-DNS-Prefetch-Control to "${previewValue(rawValue)}" has no effect.`,
+        `DNS prefetching is enabled by default in most browsers (though some only enable automatic HTTPS link prefetching when explicitly set to "on"). Setting X-DNS-Prefetch-Control to "${previewValue(rawValue)}" is usually unnecessary.`,
       );
     } else if (normalized === "off") {
       warnings.push(
@@ -923,6 +886,15 @@ function validateHeaderHeadIntersections(normalized, parsedHeaderInfo, headNode,
     const existing = crossValidations.find((v) => v.element === item.element);
     if (existing) {
       existing.warnings.push(...item.warnings);
+      const mergedIds = new Set([
+        ...(existing.ruleIds || (existing.ruleId ? [existing.ruleId] : [])),
+        ...(item.ruleIds || (item.ruleId ? [item.ruleId] : [])),
+      ]);
+      if (mergedIds.size > 1) {
+        existing.ruleIds = Array.from(mergedIds);
+      } else if (!existing.ruleId && item.ruleId) {
+        existing.ruleId = item.ruleId;
+      }
       if (item.payload) {
         existing.payload = { ...(existing.payload || {}), ...item.payload };
       }
@@ -1192,9 +1164,7 @@ export function validateHeaders(headersInput, headNode = null, adapter = null, o
     ? validateContentTypeHeaders(normalized["content-type"], headNode, adapter, headerValidations)
     : { charset: null };
 
-  const linkEntries = normalized["link"]
-    ? validateLinkHeaders(normalized["link"], headNode, adapter, docUrl, headerValidations)
-    : [];
+  const linkEntries = normalized["link"] ? validateLinkHeaders(normalized["link"], docUrl, headerValidations) : [];
 
   if (normalized["speculation-rules"]) {
     validateSpeculationRulesHeaders(normalized["speculation-rules"], docUrl, headerValidations);

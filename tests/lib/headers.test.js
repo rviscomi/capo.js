@@ -68,13 +68,18 @@ describe("headers.js", () => {
       assert.ok(parts[1].includes('imagesrcset="a.jpg 1x, b.jpg 2x"'));
     });
 
-    it("should unwrap escaped RFC 8941 quoted strings", () => {
+    it("should unwrap escaped RFC 9110 and strict RFC 8941 quoted strings", () => {
       assert.deepStrictEqual(parseQuotedString('"hello \\"world\\" \\\\ test"'), {
         valid: true,
         value: 'hello "world" \\ test',
       });
       assert.strictEqual(parseQuotedString('"unterminated').valid, false);
-      assert.strictEqual(parseQuotedString('"bad\\xescape"').valid, false);
+      // RFC 9110 quoted-pair allows escaping any VCHAR (e.g. \x), whereas strictAscii (RFC 8941) allows only \" and \\
+      assert.deepStrictEqual(parseQuotedString('"allowed\\xescape"'), {
+        valid: true,
+        value: "allowedxescape",
+      });
+      assert.strictEqual(parseQuotedString('"bad\\xescape"', { strictAscii: true }).valid, false);
     });
   });
 
@@ -112,6 +117,12 @@ describe("headers.js", () => {
       assert.strictEqual(unclosedFirst[0].valid, false);
       assert.strictEqual(unclosedFirst[1].valid, true);
       assert.strictEqual(unclosedFirst[1].url, "/valid.js");
+
+      // RFC 8187 ext-value parameter (e.g. title*=UTF-8''hello%20world) is valid unquoted
+      const extValueParam = parseLinkHeader("</a.css>; rel=preload; as=style; title*=UTF-8''hello%20world");
+      assert.strictEqual(extValueParam.length, 1);
+      assert.strictEqual(extValueParam[0].valid, true);
+      assert.strictEqual(extValueParam[0].params["title*"], "UTF-8''hello%20world");
     });
   });
 

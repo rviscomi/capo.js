@@ -40,6 +40,7 @@ export { validateHeaders } from "./validations/http-headers.js";
  *
  * @typedef {Object} CustomValidationResult
  * @property {string} [ruleId]
+ * @property {string[]} [ruleIds]
  * @property {string[]} [warnings]
  * @property {any} [payload]
  * @property {any} [element]
@@ -413,11 +414,13 @@ export function getCustomValidations(element, adapter, parentElement = null, pag
   // Merge results, prioritizing ruleIds from results that actually produced warnings
   const warningResults = results.filter((r) => r.warnings && r.warnings.length > 0);
   const primaryResult = warningResults[0] || results[0];
+  const activeRuleIds = Array.from(new Set(warningResults.map((r) => r.ruleId).filter((id) => typeof id === "string")));
   /** @type {CustomValidationResult} */
   const combined = {
     warnings: [],
     payload: null,
     ruleId: primaryResult.ruleId,
+    ...(activeRuleIds.length > 1 ? { ruleIds: activeRuleIds } : {}),
   };
   results.forEach((result) => {
     if (result.warnings) {

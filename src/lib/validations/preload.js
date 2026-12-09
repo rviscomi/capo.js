@@ -6,33 +6,9 @@ import { getRelTokens, getScriptKind } from "../rules.js";
  */
 
 /**
- * Valid Fetch/HTML destination values for `as` on `<link rel="preload">` and `Link: ...; rel=preload`.
+ * Valid Fetch destinations that Chromium does not support on `<link rel="preload">` / `Link: ...; rel=preload`.
  */
-export const VALID_PRELOAD_AS = new Set([
-  "audio",
-  "audioworklet",
-  "document",
-  "embed",
-  "fetch",
-  "font",
-  "frame",
-  "iframe",
-  "image",
-  "json",
-  "manifest",
-  "object",
-  "paintworklet",
-  "report",
-  "script",
-  "serviceworker",
-  "sharedworker",
-  "style",
-  "track",
-  "video",
-  "webidentity",
-  "worker",
-  "xslt",
-]);
+export const UNSUPPORTED_PRELOAD_AS = new Set(["document", "embed", "frame", "iframe", "object"]);
 
 /**
  * Normalize a `<link>` element's `crossorigin` attribute per WHATWG CORS settings attribute (§2.5.4).
@@ -231,51 +207,6 @@ export function validateInvalidFontPreload(element, adapter) {
   const warnings = ["Font preloads must have the crossorigin attribute set, even for same-origin fonts."];
   return {
     ruleId: "valid-font-preload",
-    warnings,
-    payload: null,
-  };
-}
-
-/**
- * Check whether a `<link rel="preload">` element is missing or has an invalid `as` attribute.
- *
- * @param {any} element
- * @param {AdapterInterface} adapter
- * @returns {boolean}
- */
-export function isInvalidPreloadAs(element, adapter) {
-  if (adapter.getTagName(element) !== "link") {
-    return false;
-  }
-  const relTokens = getRelTokens(element, adapter);
-  if (!relTokens.includes("preload")) {
-    return false;
-  }
-  const as = adapter.getAttribute(element, "as")?.trim().toLowerCase() || "";
-  return !as || !VALID_PRELOAD_AS.has(as);
-}
-
-/**
- * Validate the `as` attribute on a `<link rel="preload">` element.
- *
- * @param {any} element
- * @param {AdapterInterface} adapter
- * @returns {CustomValidationResult}
- */
-export function validateInvalidPreloadAs(element, adapter) {
-  const rawAs = adapter.getAttribute(element, "as");
-  const normalized = rawAs?.trim().toLowerCase() || "";
-  /** @type {string[]} */
-  const warnings = [];
-
-  if (!normalized) {
-    warnings.push('Preload links must have a valid "as" attribute set.');
-  } else if (!VALID_PRELOAD_AS.has(normalized)) {
-    warnings.push(`Invalid preload "as" attribute value "${rawAs}".`);
-  }
-
-  return {
-    ruleId: "valid-preload-as",
     warnings,
     payload: null,
   };

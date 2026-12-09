@@ -29,7 +29,8 @@ import { resolveEffectivePageUrl, validateHeaders } from "./lib/validations/http
 
 /**
  * @typedef {Object} CustomValidation
- * @property {string} [ruleId] - The rule identifier
+ * @property {string} [ruleId] - The primary rule identifier
+ * @property {string[]} [ruleIds] - All rule identifiers when multiple rules matched the element
  * @property {any} element - The element with validation issues
  * @property {Array<string>} warnings - Validation warning messages
  * @property {any} [payload] - Extra diagnostic payload
@@ -121,6 +122,15 @@ export function analyzeHead(headNode, adapter, options = {}) {
         const existing = customValidations.find((v) => v.element === cross.element);
         if (existing) {
           existing.warnings.push(...cross.warnings);
+          const mergedIds = new Set([
+            ...(existing.ruleIds || (existing.ruleId ? [existing.ruleId] : [])),
+            ...(cross.ruleIds || (cross.ruleId ? [cross.ruleId] : [])),
+          ]);
+          if (mergedIds.size > 1) {
+            existing.ruleIds = Array.from(mergedIds);
+          } else if (!existing.ruleId && cross.ruleId) {
+            existing.ruleId = cross.ruleId;
+          }
           if (cross.payload) {
             existing.payload = { ...(existing.payload || {}), ...cross.payload };
           }
@@ -160,6 +170,7 @@ function getElementValidations(headNode, adapter, pageOrigin = undefined) {
     if (validation && validation.warnings && validation.warnings.length > 0) {
       customValidations.push({
         ruleId: validation.ruleId,
+        ...(validation.ruleIds ? { ruleIds: validation.ruleIds } : {}),
         element,
         warnings: validation.warnings,
         payload: validation.payload,

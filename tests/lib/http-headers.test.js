@@ -76,7 +76,7 @@ describe("HTTP response header validations", () => {
       assert.ok(headerValidations[0].warnings.some((w) => w.includes("expired")));
     });
 
-    it("should validate Content-Type charset, XHTML, and missing charset in both header and <head>", () => {
+    it("should validate Content-Type charset, XHTML, Fetch comma-joined duplicates, and missing charset in both header and <head>", () => {
       const { head: emptyHead, adapter } = createHead("<title>No charset</title>");
       const missingBoth = validateHeaders({ "Content-Type": "text/html" }, emptyHead, adapter);
       assert.strictEqual(missingBoth.headerValidations.length, 1);
@@ -92,16 +92,29 @@ describe("HTTP response header validations", () => {
       const nonUtf8 = validateHeaders({ "Content-Type": "text/html; charset=iso-8859-1" }, emptyHead, adapter);
       assert.strictEqual(nonUtf8.headerValidations.length, 1);
       assert.ok(nonUtf8.headerValidations[0].warnings[0].includes("UTF-8"));
+
+      // Fetch Headers joins repeated Content-Type headers with ", "
+      const fetchHeaders = new Headers();
+      fetchHeaders.append("Content-Type", "text/html");
+      fetchHeaders.append("Content-Type", "text/html; charset=utf-8");
+      const joinedDup = validateHeaders(fetchHeaders, emptyHead, adapter);
+      assert.strictEqual(joinedDup.headerValidations.length, 1);
+      assert.ok(
+        joinedDup.headerValidations[0].warnings.some((w) => w.includes("Multiple Content-Type headers found (2)")),
+      );
+      assert.ok(!joinedDup.headerValidations[0].warnings.some((w) => w.includes("Invalid Content-Type")));
     });
 
-    it("should validate Link preload as, font crossorigin, nopush, fetchpriority, and unnecessary preloads", () => {
+    it("should validate Link preload as, unsupported Chromium as destinations, font crossorigin, nopush, and fetchpriority without flagging Early Hints-eligible preloads", () => {
       const { head, adapter } = createHead('<link rel="stylesheet" href="/app/styles.css">');
       const { headerValidations } = validateHeaders(
         {
           Link: [
             "<styles.css>; rel=preload; as=style; nopush",
+            "</early.css>; rel=preload; as=style",
             "</font.woff2>; rel=preload; as=font",
             "</script.js>; rel=preload; fetchpriority=urgent",
+            "</embed.html>; rel=preload; as=document",
           ].join(", "),
         },
         head,
@@ -109,12 +122,14 @@ describe("HTTP response header validations", () => {
         { pageUrl: "https://example.com/app/index.html" },
       );
 
-      assert.strictEqual(headerValidations.length, 3);
+      // </early.css> and <styles.css> (without nopush) are not flagged as "already discoverable"
+      assert.strictEqual(headerValidations.length, 4);
       assert.ok(headerValidations[0].warnings.some((w) => w.includes("nopush")));
-      assert.ok(headerValidations[0].warnings.some((w) => w.includes("already discoverable")));
+      assert.ok(!headerValidations[0].warnings.some((w) => w.includes("already discoverable")));
       assert.ok(headerValidations[1].warnings.some((w) => w.includes("crossorigin")));
       assert.ok(headerValidations[2].warnings.some((w) => w.includes('"as" parameter')));
       assert.ok(headerValidations[2].warnings.some((w) => w.includes("fetchpriority")));
+      assert.ok(headerValidations[3].warnings.some((w) => w.includes('as="document"')));
     });
 
     it("should validate Refresh, Default-Style, and X-UA-Compatible headers", () => {
@@ -216,9 +231,10 @@ describe("HTTP response header validations", () => {
         headers: { "Content-Security-Policy": "default-src 'self'" },
       });
       assert.strictEqual(enforcing.customValidations.length, 1);
-      // Merged into the existing <meta> CSP customValidation
+      // Merged into the existing <meta> CSP customValidation while preserving both ruleIds
       assert.ok(enforcing.customValidations[0].warnings.some((w) => w.includes("meta CSP discouraged")));
       assert.ok(enforcing.customValidations[0].warnings.some((w) => w.includes("intersection")));
+      assert.deepStrictEqual(enforcing.customValidations[0].ruleIds, ["no-meta-csp", "header-meta-csp-conflict"]);
 
       const reportOnly = analyzeHead(head, adapter, {
         headers: { "Content-Security-Policy-Report-Only": "default-src 'self'; report-to csp" },
@@ -329,10 +345,12 @@ describe("HTTP response header validations", () => {
       const beforeBaseEl = head.children[0];
       assert.ok(!result.customValidations.some((v) => v.element === beforeBaseEl));
 
-      // 2. <link rel="preload" href="/no-as.js"> flagged for missing "as"
+      // 2. <link rel="preload" href="/no-as.js"> flagged once for missing "as" via valid-link (no duplicate warning)
       const noAsEl = head.children[2];
       const noAsWarn = result.customValidations.find((v) => v.element === noAsEl);
-      assert.ok(noAsWarn?.warnings.some((w) => w.includes('"as" attribute')));
+      assert.strictEqual(noAsWarn?.ruleId, "valid-link");
+      assert.strictEqual(noAsWarn?.warnings.length, 1);
+      assert.ok(noAsWarn?.warnings.some((w) => w.includes("must have an as attribute")));
 
       // 3. as="manifest" accepted in both HTTP Link and <head> (only flagged as duplicate preload, zero invalid-as warnings)
       assert.strictEqual(result.headerValidations.length, 0);
@@ -354,10 +372,11 @@ describe("HTTP response header validations", () => {
       assert.strictEqual(standalone.crossValidations.filter((v) => v.element === comboEl).length, 1);
     });
 
-    it("should validate CSP unquoted keywords, unknown directives, sandbox in Report-Only, loopback Accept-CH, and Refresh variants", () => {
+    it("should validate CSP unquoted keywords (including inline-speculation-rules), deprecated and unknown directives, sandbox in Report-Only, loopback Accept-CH, and Refresh variants", () => {
       const { headerValidations } = validateHeaders(
         {
-          "Content-Security-Policy": "default-src self; bogus-dir https:",
+          "Content-Security-Policy":
+            "default-src self; script-src inline-speculation-rules; block-all-mixed-content; prefetch-src 'self'; bogus-dir https:; report-uri /csp",
           "Content-Security-Policy-Report-Only": "default-src 'self'; sandbox; report-to csp",
           "Accept-CH": "Sec-CH-UA",
           Refresh: "5; https://example.com/next",
@@ -368,8 +387,13 @@ describe("HTTP response header validations", () => {
       );
 
       const cspWarn = headerValidations.find((h) => h.header === "Content-Security-Policy");
-      assert.ok(cspWarn?.warnings.some((w) => w.includes("single quotes")));
+      assert.ok(cspWarn?.warnings.some((w) => w.includes("('self')")));
+      assert.ok(cspWarn?.warnings.some((w) => w.includes("('inline-speculation-rules')")));
+      assert.ok(cspWarn?.warnings.some((w) => w.includes('"block-all-mixed-content" CSP directive is obsolete')));
+      assert.ok(cspWarn?.warnings.some((w) => w.includes('"prefetch-src" CSP directive is deprecated')));
       assert.ok(cspWarn?.warnings.some((w) => w.includes('Unrecognized CSP directive "bogus-dir"')));
+      assert.ok(cspWarn?.warnings.some((w) => w.includes('adding "report-to" alongside "report-uri"')));
+      assert.ok(!cspWarn?.warnings.some((w) => w.includes("instead of")));
 
       const csproWarn = headerValidations.find((h) => h.header === "Content-Security-Policy-Report-Only");
       assert.ok(csproWarn?.warnings.some((w) => w.includes('"sandbox" directive is ignored')));

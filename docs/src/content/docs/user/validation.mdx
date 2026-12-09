@@ -243,7 +243,7 @@ The [`x-dns-prefetch-control`](https://developer.mozilla.org/en-US/docs/Web/HTTP
 <meta http-equiv="x-dns-prefetch-control" content="off">`}
 />
 
-In Chrome, any value other than `on` will disable the default DNS prefetching behavior. capo.js will always warn when this directive is found, and the message will be unique to the usage. In cases when DNS prefetching is explicitly enabled, capo.js clarifies that this has no effect as it's already the default behavior. In cases where it's set to `off`, capo.js emphasizes the performance benefits of DNS prefetching and clarifies that it should only be disabled when there are legitimate security concerns. For all other values besides `on` and `off`, capo.js warns about using non-standard values and reiterates the performance and security considerations.
+In Chrome, any value other than `on` will disable the default DNS prefetching behavior. capo.js will always warn when this directive is found, and the message will be unique to the usage. In cases when DNS prefetching is explicitly enabled (`on`), capo.js notes that it is already enabled by default in most browsers (though some only enable automatic HTTPS link prefetching when explicitly set to `on`), so setting it is usually unnecessary. In cases where it's set to `off`, capo.js emphasizes the performance benefits of DNS prefetching and clarifies that it should only be disabled when there are legitimate security concerns. For all other values besides `on` and `off`, capo.js warns about using non-standard values and reiterates the performance and security considerations.
 
 ## No invalid `viewport` directives
 

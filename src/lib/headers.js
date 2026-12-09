@@ -78,6 +78,11 @@ const SF_TOKEN_PATTERN = /^[A-Za-z*][A-Za-z0-9!#$%&'*+\-.^_`|~:/]*$/;
 const SF_KEY_PATTERN = /^[a-z*][a-z0-9_\-.*]*$/;
 
 /**
+ * RFC 8187 `ext-value` (`charset "'" [ language ] "'" value-chars`) for extended HTTP parameters like `title*`.
+ */
+const EXT_VALUE_PATTERN = /^[A-Za-z0-9!#$%&+\-^_`{}~]+'[A-Za-z0-9\-]*'(?:%[0-9A-Fa-f]{2}|[A-Za-z0-9!#$&+\-.^_`|~])*$/;
+
+/**
  * Normalize any supported HeadersInput into a lowercase-keyed map of string arrays.
  * Does not split comma-joined values generically; header-specific parsers split
  * each string according to the header's own grammar.
@@ -227,8 +232,11 @@ export function splitHeaderList(value, { respectAngleBrackets = false, preserveE
 }
 
 /**
- * Unwrap a double-quoted string (`"..."` with `\"` and `\\` escapes).
- * When `strictAscii` is true (RFC 8941 `sf-string`), requires printable ASCII (`%x20-7E`).
+ * Unwrap a double-quoted string (`"..."`).
+ * - When `strictAscii` is true (RFC 8941 `sf-string`), requires printable ASCII (`%x20-7E`)
+ *   and allows only `\"` and `\\` escape sequences.
+ * - When `strictAscii` is false (RFC 9110 §5.6.4 HTTP `quoted-string`), allows `quoted-pair`
+ *   escapes for HTAB, SP, VCHAR (`%x21-7E`), and `obs-text` (`%x80-FF`).
  *
  * @param {string} raw
  * @param {{ strictAscii?: boolean }} [options={}]
@@ -246,16 +254,21 @@ export function parseQuotedString(raw, { strictAscii = false } = {}) {
     if (strictAscii && (code < 0x20 || code > 0x7e)) {
       return { valid: false, value: "", error: "Invalid non-ASCII or control character in structured string." };
     }
+    if (!strictAscii && code !== 0x09 && (code < 0x20 || code === 0x7f)) {
+      return { valid: false, value: "", error: "Invalid control character in quoted string." };
+    }
     if (ch === "\\") {
       if (i + 1 >= raw.length - 1) {
         return { valid: false, value: "", error: "Trailing backslash in quoted string." };
       }
       const next = raw[++i];
-      if (strictAscii && next !== '"' && next !== "\\") {
-        return { valid: false, value: "", error: `Invalid escape sequence "\\${next}" in quoted string.` };
-      }
-      if (!strictAscii && next !== '"' && next !== "\\") {
-        return { valid: false, value: "", error: `Invalid escape sequence "\\${next}" in quoted string.` };
+      const nextCode = next.charCodeAt(0);
+      if (strictAscii) {
+        if (next !== '"' && next !== "\\") {
+          return { valid: false, value: "", error: `Invalid escape sequence "\\${next}" in quoted string.` };
+        }
+      } else if (nextCode !== 0x09 && (nextCode < 0x20 || nextCode === 0x7f)) {
+        return { valid: false, value: "", error: "Invalid escaped control character in quoted string." };
       }
       out += next;
     } else if (ch === '"') {
@@ -444,6 +457,8 @@ export function parseLinkHeader(headerValue) {
           };
         }
         val = unquoted.value;
+      } else if (key.endsWith("*") && EXT_VALUE_PATTERN.test(val)) {
+        // RFC 8187 ext-value (e.g. title*=UTF-8''hello%20world)
       } else if (val.startsWith("'") || /["'\s,;]/.test(val)) {
         return {
           raw: trimmed,

@@ -392,6 +392,23 @@ describe("HTML spec validation rules", () => {
     it("should enforce as attribute rules for preload, modulepreload, and other links", () => {
       const preloadNoAs = createElement('<link rel="preload" href="/a.js">');
       assert.strictEqual(hasValidationWarning(preloadNoAs, adapter), true);
+      assert.strictEqual((getCustomValidations(preloadNoAs, adapter).warnings || []).length, 1);
+
+      const preloadInvalidAs = createElement('<link rel="preload" as="bogus" href="/a.js">');
+      assert.strictEqual(hasValidationWarning(preloadInvalidAs, adapter), true);
+      assert.ok(
+        (getCustomValidations(preloadInvalidAs, adapter).warnings || []).some((w) =>
+          w.includes("not a valid destination"),
+        ),
+      );
+
+      const preloadUnsupportedAs = createElement('<link rel="preload" as="iframe" href="/frame.html">');
+      assert.strictEqual(hasValidationWarning(preloadUnsupportedAs, adapter), true);
+      assert.ok(
+        (getCustomValidations(preloadUnsupportedAs, adapter).warnings || []).some((w) =>
+          w.includes("not supported by Chromium"),
+        ),
+      );
 
       const modulepreloadNoAs = createElement('<link rel="modulepreload" href="/a.js">');
       assert.strictEqual(hasValidationWarning(modulepreloadNoAs, adapter), false);

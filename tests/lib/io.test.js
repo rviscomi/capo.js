@@ -368,6 +368,59 @@ describe("IO", () => {
       }
       assert.strictEqual(ioSynthetic.headers, null);
 
+      // Service Worker controlled page (navigator.serviceWorker.controller set) should not capture headers
+      const swDom = new JSDOM("<!doctype html><html><head><title>SW Controlled</title></head></html>", {
+        url: "https://example.com/page",
+      });
+      Object.defineProperty(swDom.window.navigator, "serviceWorker", {
+        value: { controller: {} },
+        configurable: true,
+      });
+      const ioSwControlled = new IO(swDom.window.document, options, mockConsole());
+      globalThis.fetch = async () =>
+        /** @type {Response} */ ({
+          ok: true,
+          url: "https://example.com/page",
+          redirected: false,
+          type: "basic",
+          headers: new Headers({ "Content-Type": "text/html; charset=utf-8", "X-UA-Compatible": "IE=edge" }),
+          text: async () => "<!doctype html><html><head><title>SW Controlled</title></head></html>",
+        });
+
+      try {
+        await ioSwControlled.init();
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+      assert.strictEqual(ioSwControlled.isStaticHead, true);
+      assert.strictEqual(ioSwControlled.headers, null);
+
+      // Resource timing entry with workerStart > 0 should also reject headers
+      const workerTimingDom = new JSDOM("<!doctype html><html><head><title>SW Timing</title></head></html>", {
+        url: "https://example.com/page",
+      });
+      workerTimingDom.window.performance.getEntriesByType = /** @type {any} */ (
+        (/** @type {string} */ type) =>
+          type === "resource" ? [{ name: "https://example.com/page", workerStart: 12.5 }] : []
+      );
+      const ioWorkerTiming = new IO(workerTimingDom.window.document, options, mockConsole());
+      globalThis.fetch = async () =>
+        /** @type {Response} */ ({
+          ok: true,
+          url: "https://example.com/page",
+          redirected: false,
+          type: "basic",
+          headers: new Headers({ "Content-Type": "text/html; charset=utf-8" }),
+          text: async () => "<!doctype html><html><head><title>SW Timing</title></head></html>",
+        });
+
+      try {
+        await ioWorkerTiming.init();
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+      assert.strictEqual(ioWorkerTiming.headers, null);
+
       const ioCommentedHead = new IO(dom.window.document, options, mockConsole());
       globalThis.fetch = async () =>
         /** @type {Response} */ ({

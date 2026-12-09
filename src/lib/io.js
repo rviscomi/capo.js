@@ -220,7 +220,8 @@ export class IO {
 
   /**
    * Determine whether response.headers from a static re-fetch can be trusted for HTTP header validation.
-   * Rejects non-HTTP schemes, CORS-filtered responses, and redirects to a different URL.
+   * Rejects non-HTTP schemes, Service Worker-controlled documents, CORS-filtered responses,
+   * and redirects to a different URL.
    *
    * @param {string} requestUrl
    * @param {Response} response
@@ -236,6 +237,24 @@ export class IO {
     }
     if (response.type === "cors" || response.type === "opaque" || response.type === "error") {
       return false;
+    }
+    const win = this.document?.defaultView;
+    const nav = win?.navigator ?? (typeof navigator !== "undefined" ? navigator : null);
+    if (nav?.serviceWorker?.controller) {
+      return false;
+    }
+    const perf = win?.performance ?? (typeof performance !== "undefined" ? performance : null);
+    if (typeof perf?.getEntriesByType === "function") {
+      const entries = /** @type {Array<{ name?: string, workerStart?: number }>} */ (perf.getEntriesByType("resource"));
+      for (let i = entries.length - 1; i >= 0; i--) {
+        const entry = entries[i];
+        if (entry?.name === requestUrl) {
+          if (typeof entry.workerStart === "number" && entry.workerStart > 0) {
+            return false;
+          }
+          break;
+        }
+      }
     }
     if (!response.url) {
       return false;

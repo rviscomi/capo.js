@@ -179,6 +179,7 @@ async function handleAnalyzeTask(io, options, runId) {
         customValidations: item.customValidations?.warnings
           ? {
               ...(item.customValidations.ruleId ? { ruleId: item.customValidations.ruleId } : {}),
+              ...(item.customValidations.ruleIds ? { ruleIds: item.customValidations.ruleIds } : {}),
               warnings: item.customValidations.warnings.map(truncateStr),
             }
           : {},

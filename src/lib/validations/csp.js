@@ -48,6 +48,21 @@ export const KNOWN_CSP_DIRECTIVES = new Set([
 ]);
 
 /**
+ * Obsolete, deprecated, or removed CSP directives that browsers largely ignore or no longer enforce.
+ *
+ * @type {Record<string, string>}
+ */
+export const DEPRECATED_CSP_DIRECTIVES = {
+  "block-all-mixed-content":
+    'The "block-all-mixed-content" CSP directive is obsolete (modern browsers auto-upgrade or block mixed content; use "upgrade-insecure-requests" if needed).',
+  "navigate-to": 'The "navigate-to" CSP directive was removed from CSP3 and is not supported by browsers.',
+  "plugin-types": 'The "plugin-types" CSP directive is obsolete and ignored by modern browsers.',
+  "prefetch-src":
+    'The "prefetch-src" CSP directive is deprecated and removed from Chromium; use "default-src" or "connect-src" instead.',
+  "require-sri-for": 'The "require-sri-for" CSP directive was withdrawn and is not supported by browsers.',
+};
+
+/**
  * Source-list directives whose keyword tokens (`'self'`, `'none'`, `'unsafe-inline'`, etc.) MUST be single-quoted.
  */
 const SOURCE_LIST_DIRECTIVES = new Set([
@@ -76,6 +91,7 @@ const SOURCE_LIST_DIRECTIVES = new Set([
 ]);
 
 const CSP_MUST_QUOTE_KEYWORDS = new Set([
+  "inline-speculation-rules",
   "none",
   "report-sample",
   "self",
@@ -132,6 +148,10 @@ export function validateCSPDirectiveSyntax(directives, { checkUnknownDirectives 
     if (checkUnknownDirectives && !KNOWN_CSP_DIRECTIVES.has(name)) {
       warnings.push(`Unrecognized CSP directive "${name}" (browsers will ignore it).`);
       continue;
+    }
+
+    if (name in DEPRECATED_CSP_DIRECTIVES) {
+      warnings.push(DEPRECATED_CSP_DIRECTIVES[name]);
     }
 
     if (SOURCE_LIST_DIRECTIVES.has(name) && rawValue) {
