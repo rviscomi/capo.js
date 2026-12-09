@@ -33,6 +33,10 @@ export class CapoWidgetElement extends HTMLElement {
     if (this.onClick) {
       this.removeEventListener("click", this.onClick);
     }
+    if (this.tabObserver) {
+      this.tabObserver.disconnect();
+      this.tabObserver = null;
+    }
   }
 
   init() {
@@ -50,7 +54,7 @@ export class CapoWidgetElement extends HTMLElement {
       this.syncHighlight();
     }
 
-    // Re-run whenever user switches to Results tab
+    // Re-run whenever user switches to Results tab (via click or keyboard Arrow keys)
     this.onClick = (e) => {
       const tab = e.target.closest('[role="tab"]');
       if (tab) {
@@ -62,8 +66,28 @@ export class CapoWidgetElement extends HTMLElement {
     };
     this.addEventListener("click", this.onClick);
 
-    // Auto-run initial snippet on mount
-    this.runCapo();
+    const resultsTab = Array.from(this.querySelectorAll('[role="tab"]')).find((tab) =>
+      (tab.textContent || "").trim().toUpperCase().includes("RESULTS"),
+    );
+    if (resultsTab && typeof MutationObserver !== "undefined") {
+      this.tabObserver = new MutationObserver(() => {
+        if (resultsTab.getAttribute("aria-selected") === "true") {
+          this.runCapo();
+        }
+      });
+      this.tabObserver.observe(resultsTab, { attributes: true, attributeFilter: ["aria-selected"] });
+    }
+
+    // Auto-run initial snippet on mount (wait for virtual-console upgrade if needed)
+    if (this.virtualConsole && typeof this.virtualConsole.clear === "function") {
+      this.runCapo();
+    } else if (typeof customElements !== "undefined") {
+      customElements.whenDefined("virtual-console").then(() => {
+        if (this.isConnected) {
+          this.runCapo();
+        }
+      });
+    }
   }
 
   syncHighlight() {

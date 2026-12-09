@@ -114,4 +114,19 @@ describe("CapoWidgetElement", () => {
     expect(warnings1.some((w) => w.textContent.includes("Expected exactly 1 <title> element"))).toBe(false);
     expect(warnings2.some((w) => w.textContent.includes("Expected exactly 1 <title> element"))).toBe(true);
   });
+
+  it("should re-run when Results tab is activated via aria-selected (keyboard navigation)", async () => {
+    document.body.innerHTML = createWidgetHTML("<title>Initial</title>");
+    const textarea = document.querySelector(".capo-widget-input");
+    const resultsTab = document.querySelector('[role="tab"]:nth-child(2)');
+    const virtualConsole = document.querySelector("virtual-console");
+
+    textarea.value = '<meta charset="utf-8">';
+    resultsTab.setAttribute("aria-selected", "true");
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const warnings = Array.from(virtualConsole.querySelectorAll(".warn"));
+    expect(warnings.some((w) => w.textContent.includes("Expected exactly 1 <title> element"))).toBe(true);
+  });
 });

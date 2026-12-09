@@ -22,6 +22,8 @@ import VirtualConsole from "./VirtualConsole.astro";
   let virtualConsole: VirtualConsole | null = null;
   let url: HTMLInputElement | null = null;
   let shareBtn: HTMLButtonElement | null = null;
+  let defaultShareBtnContent = "";
+  let shareResetTimeout: ReturnType<typeof setTimeout> | null = null;
   let highlightPre: HTMLElement | null = null;
   let codeEl: HTMLElement | null = null;
   let lastFetchedUrl = "";
@@ -76,6 +78,7 @@ import VirtualConsole from "./VirtualConsole.astro";
     }
 
     if (shareBtn) {
+      defaultShareBtnContent = shareBtn.innerHTML;
       shareBtn.addEventListener("click", () => handleShare());
     }
   }
@@ -201,6 +204,7 @@ import VirtualConsole from "./VirtualConsole.astro";
             switchTab("URL");
           } else if (tab === "HTML" && savedMarkup && markup) {
             markup.value = savedMarkup;
+            syncHighlight();
             switchTab("HTML");
           }
           setTimeout(() => handleShare(tab), 10);
@@ -230,7 +234,14 @@ import VirtualConsole from "./VirtualConsole.astro";
     const selectedTab = targetTab || getSelectedTab();
     let htmlContent: string | undefined;
 
-    const originalContent = shareBtn.innerHTML;
+    if (shareResetTimeout) {
+      clearTimeout(shareResetTimeout);
+      shareResetTimeout = null;
+      shareBtn.classList.remove("success");
+      shareBtn.innerHTML = defaultShareBtnContent;
+    }
+
+    const originalContent = defaultShareBtnContent || shareBtn.innerHTML;
 
     if (selectedTab === "URL") {
       if (!url || !url.value || !url.validity.valid) {
@@ -255,6 +266,8 @@ import VirtualConsole from "./VirtualConsole.astro";
 
     if (!htmlContent || htmlContent.trim() === "") {
       showNotification("Cannot save empty HTML content.", true);
+      shareBtn.disabled = false;
+      shareBtn.innerHTML = originalContent;
       return;
     }
 
@@ -289,6 +302,7 @@ import VirtualConsole from "./VirtualConsole.astro";
 
       if (markup) {
         markup.value = htmlContent;
+        syncHighlight();
       }
 
       const shareUrl = new URL(location.href);
@@ -307,7 +321,8 @@ import VirtualConsole from "./VirtualConsole.astro";
       shareBtn.classList.add("success");
       showNotification("Gist created and permalink copied to clipboard!");
 
-      setTimeout(() => {
+      shareResetTimeout = setTimeout(() => {
+        shareResetTimeout = null;
         if (shareBtn) {
           shareBtn.classList.remove("success");
           shareBtn.innerHTML = originalContent;
@@ -342,7 +357,19 @@ import VirtualConsole from "./VirtualConsole.astro";
       if (!virtualConsole) return;
       virtualConsole.clear();
       const selectedTab = getSelectedTab();
-      const pageOrigin = selectedTab === "URL" && url?.value ? new URL(url.value).origin : undefined;
+      let pageOrigin: string | undefined;
+      const candidateUrl =
+        selectedTab === "URL" ? url?.value : new URL(location.href).searchParams.get("url") || undefined;
+      if (candidateUrl) {
+        try {
+          const parsed = new URL(candidateUrl);
+          if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+            pageOrigin = parsed.origin;
+          }
+        } catch {
+          // Ignore malformed candidate URL
+        }
+      }
       run(html, virtualConsole, { pageOrigin });
     } catch (e: any) {
       if (e.name === "AbortError") return;
@@ -579,11 +606,30 @@ import VirtualConsole from "./VirtualConsole.astro";
   input:invalid {
     border-color: #9e0142;
   }
+
+  #notification {
+    padding: 0.75rem 1rem;
+    border-radius: 0.5rem;
+    font-size: var(--sl-text-sm);
+    background-color: var(--sl-color-green-low, #064e3b);
+    color: var(--sl-color-white, #ffffff);
+    border: 1px solid var(--sl-color-green, #10b981);
+  }
+
+  #notification.error {
+    background-color: var(--sl-color-red-low, #7f1d1d);
+    border-color: var(--sl-color-red, #ef4444);
+  }
+
+  #notification.hidden {
+    display: none;
+  }
 </style>
 
 <p>To see capo.js in action, enter HTML or a URL in the form field below and click <strong>Run</strong>.</p>
 
 <div id="capo-client">
+  <div id="notification" role="status" aria-live="polite" class="hidden"></div>
   <form id="input">
     <Tabs>
       <TabItem label="HTML">

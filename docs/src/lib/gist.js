@@ -9,7 +9,7 @@ export async function fetchGist(gistId) {
   }
   const response = await fetch(`https://api.github.com/gists/${gistId.trim()}`);
   if (!response.ok) {
-    throw new Error(`Failed to fetch Gist: ${response.statusText}`);
+    throw new Error(`Failed to fetch Gist: ${response.statusText || `HTTP ${response.status}`}`);
   }
   const data = await response.json();
   const files = Object.values(data.files || {});
@@ -23,7 +23,7 @@ export async function fetchGist(gistId) {
   if (htmlFile.truncated && htmlFile.raw_url) {
     const rawResponse = await fetch(htmlFile.raw_url);
     if (!rawResponse.ok) {
-      throw new Error(`Failed to fetch raw Gist content: ${rawResponse.statusText}`);
+      throw new Error(`Failed to fetch raw Gist content: ${rawResponse.statusText || `HTTP ${rawResponse.status}`}`);
     }
     return await rawResponse.text();
   }
