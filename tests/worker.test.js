@@ -306,7 +306,13 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
       "http://169.254.169.254/latest/meta-data/",
       "http://10.0.0.1/",
       "http://[::1]/",
+      "http://[::127.0.0.1]/",
+      "http://[64:ff9b::169.254.169.254]/",
+      "http://[ff02::1]/",
+      "http://[fec0::1]/",
       "http://localhost:8080/",
+      "http://localhost./",
+      "http://metadata.google.internal./",
       "file:///etc/passwd",
       "https://user:pass@example.com/",
     ];
@@ -316,6 +322,105 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
       });
       const response = await worker.fetch(request, {});
       assert.equal(response.status, 400, `Expected 400 for ${target}`);
+    }
+  });
+
+  await t.test("rejects non-string redirect_uri on /auth", async () => {
+    const env = {
+      DEV_GITHUB_CLIENT_ID: "dev_client_123",
+      DEV_GITHUB_CLIENT_SECRET: "dev_secret_456",
+    };
+    const request = new Request("http://localhost/auth", {
+      method: "POST",
+      headers: {
+        Origin: "http://localhost:3000",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        code: "test_code",
+        client_id: "dev_client_123",
+        redirect_uri: ["http://localhost:3000"],
+      }),
+    });
+    const response = await worker.fetch(request, env);
+    assert.equal(response.status, 400);
+  });
+
+  await t.test("returns 502 when exceeding MAX_REDIRECTS", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => {
+      return new Response(null, {
+        status: 302,
+        headers: { Location: "https://example.com/loop" },
+      });
+    };
+
+    try {
+      const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com", {
+        headers: { Origin: "http://localhost:3000" },
+      });
+      const response = await worker.fetch(request, {});
+      assert.equal(response.status, 502);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  await t.test("rejects streaming bodies exceeding 2 MB without Content-Length", async () => {
+    const originalFetch = globalThis.fetch;
+    const chunk = new Uint8Array(1024 * 1024); // 1 MB
+    let sent = 0;
+    const stream = new ReadableStream({
+      pull(controller) {
+        if (sent < 3) {
+          controller.enqueue(chunk);
+          sent++;
+        } else {
+          controller.close();
+        }
+      },
+    });
+    globalThis.fetch = async () => {
+      return new Response(stream, {
+        status: 200,
+        headers: { "Content-Type": "text/html" },
+      });
+    };
+
+    try {
+      const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com", {
+        headers: { Origin: "http://localhost:3000" },
+      });
+      const response = await worker.fetch(request, {});
+      assert.equal(response.status, 413);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  await t.test("returns 502 with CORS headers on mid-stream body read error", async () => {
+    const originalFetch = globalThis.fetch;
+    const stream = new ReadableStream({
+      pull(controller) {
+        controller.error(new Error("Stream timeout"));
+      },
+    });
+    globalThis.fetch = async () => {
+      return new Response(stream, {
+        status: 200,
+        headers: { "Content-Type": "text/html" },
+      });
+    };
+
+    try {
+      const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com", {
+        headers: { Origin: "http://localhost:3000" },
+      });
+      const response = await worker.fetch(request, {});
+      assert.equal(response.status, 502);
+      assert.equal(response.headers.get("Access-Control-Allow-Origin"), "http://localhost:3000");
+    } finally {
+      globalThis.fetch = originalFetch;
     }
   });
 

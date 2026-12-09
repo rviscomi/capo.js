@@ -242,6 +242,7 @@ describe("BrowserAdapter", () => {
       const children = adapter.getChildren(noscript);
 
       assert.equal(children.length, 1);
+      assert.ok(noscript.firstElementChild);
       assert.equal(children[0], noscript.firstElementChild);
       assert.equal(children[0].parentElement, noscript);
     });
@@ -259,7 +260,7 @@ describe("BrowserAdapter", () => {
       let createdOnLiveDoc = false;
       const origCreateElement = doc.createElement.bind(doc);
       doc.createElement = /** @type {typeof doc.createElement} */ (
-        (tagName, options) => {
+        (/** @type {string} */ tagName, /** @type {any} */ options) => {
           createdOnLiveDoc = true;
           return origCreateElement(tagName, options);
         }

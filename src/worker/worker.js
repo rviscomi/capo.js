@@ -59,7 +59,14 @@ function isPrivateIPv6(host) {
     normalized.startsWith("fe9") ||
     normalized.startsWith("fea") ||
     normalized.startsWith("feb") ||
-    normalized.startsWith("::ffff:")
+    normalized.startsWith("fec") ||
+    normalized.startsWith("fed") ||
+    normalized.startsWith("fee") ||
+    normalized.startsWith("fef") ||
+    normalized.startsWith("ff") ||
+    normalized.startsWith("64:ff9b:") ||
+    normalized.startsWith("::ffff:") ||
+    /^::[0-9a-f]{1,4}(:[0-9a-f]{1,4})?$/.test(normalized)
   );
 }
 
@@ -83,7 +90,7 @@ function validateTargetUrl(rawUrl) {
     return null;
   }
 
-  const hostname = parsed.hostname.toLowerCase();
+  const hostname = parsed.hostname.toLowerCase().replace(/\.+$/, "");
   if (
     !hostname ||
     hostname === "localhost" ||
@@ -223,6 +230,12 @@ async function handleRequest(request, env) {
     }
 
     if (redirect_uri !== undefined) {
+      if (typeof redirect_uri !== "string") {
+        return new CorsResponse(origin, JSON.stringify({ error: "Invalid redirect_uri" }), {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
       let parsedRedirect;
       try {
         parsedRedirect = new URL(redirect_uri);
@@ -345,7 +358,13 @@ async function handleRequest(request, env) {
     return new CorsResponse(origin, "Target did not return HTML", { status: 415 });
   }
 
-  const { text, tooLarge } = await readBoundedText(response, MAX_BODY_BYTES);
+  let bodyResult;
+  try {
+    bodyResult = await readBoundedText(response, MAX_BODY_BYTES);
+  } catch {
+    return new CorsResponse(origin, "Fetch error", { status: 502 });
+  }
+  const { text, tooLarge } = bodyResult;
   if (tooLarge) {
     return new CorsResponse(origin, "Response body too large", { status: 413 });
   }

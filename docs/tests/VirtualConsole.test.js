@@ -133,4 +133,9 @@ describe("VirtualConsole", () => {
     expect(output).not.toContain('onclick="alert(1)"');
     expect(output).toContain("&quot;");
   });
+
+  it("should reset styling cleanly on empty-string %c style argument", () => {
+    const output = virtualConsole.renderLog("%cfoo%cbar", "color: red", "");
+    expect(output).toBe('<span class="color-bar-item" style="color: red">foo</span>bar');
+  });
 });

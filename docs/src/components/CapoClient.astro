@@ -271,6 +271,16 @@ import VirtualConsole from "./VirtualConsole.astro";
 
     const token = sessionStorage.getItem("capo_github_token");
     if (!token) {
+      // Save OAuth CSRF state first so large pending HTML cannot exhaust sessionStorage quota
+      const state = crypto.randomUUID();
+      try {
+        sessionStorage.setItem("capo_oauth_state", state);
+      } catch (e) {
+        console.error("Failed to save OAuth state", e);
+        showNotification("Unable to start GitHub login: session storage is unavailable.", true);
+        return;
+      }
+
       try {
         sessionStorage.setItem(
           "capo_pending_share",
@@ -287,8 +297,6 @@ import VirtualConsole from "./VirtualConsole.astro";
       }
 
       // Redirect to GitHub OAuth flow with CSRF state token
-      const state = crypto.randomUUID();
-      sessionStorage.setItem("capo_oauth_state", state);
       const redirectUri = window.location.origin + window.location.pathname;
       const authUrl = `https://github.com/login/oauth/authorize?client_id=${GITHUB_CLIENT_ID}&scope=gist&redirect_uri=${encodeURIComponent(redirectUri)}&state=${encodeURIComponent(state)}`;
       window.location.href = authUrl;

@@ -129,12 +129,21 @@ export class VirtualConsole extends HTMLElement {
     for (let j = 1; j < fragments.length; j++) {
       const fragment = fragments[j];
       const styleArg = args[index + 1 + skipArgs];
-      if (typeof styleArg !== "string" || !styleArg) {
+      if (typeof styleArg !== "string") {
         if (currentGroup.length > 0) {
           result.push(`<div class="color-bar" data-console-block="true">${currentGroup.join("")}</div>`);
           currentGroup = [];
         }
         result.push(linkifyURLs(nlToBr(escapeHTML(`%c${fragment}`))));
+        continue;
+      }
+      if (styleArg === "") {
+        if (currentGroup.length > 0) {
+          result.push(`<div class="color-bar" data-console-block="true">${currentGroup.join("")}</div>`);
+          currentGroup = [];
+        }
+        result.push(linkifyURLs(nlToBr(escapeHTML(fragment))));
+        skipArgs++;
         continue;
       }
       const style =
