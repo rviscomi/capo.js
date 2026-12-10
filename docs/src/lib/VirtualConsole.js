@@ -103,8 +103,7 @@ export class VirtualConsole extends HTMLElement {
 
   renderElement(arg, { collapsible = true } = {}) {
     const innerHTML = arg.innerHTML || "";
-    const isLengthy =
-      innerHTML.length > COLLAPSE_CONTENT_LENGTH || innerHTML.trim().includes("\n");
+    const isLengthy = innerHTML.length > COLLAPSE_CONTENT_LENGTH || innerHTML.trim().includes("\n");
 
     if (!collapsible || !isLengthy) {
       const html = escapeHTML(arg.outerHTML);
