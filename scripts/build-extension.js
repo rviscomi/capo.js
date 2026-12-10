@@ -60,6 +60,13 @@ export function transformManifestForFirefox(manifest) {
       scripts: [firefoxManifest.background.service_worker],
     };
   }
+  if (firefoxManifest.options_page) {
+    firefoxManifest.options_ui = {
+      page: firefoxManifest.options_page,
+      open_in_tab: true,
+    };
+    delete firefoxManifest.options_page;
+  }
   return firefoxManifest;
 }
 
@@ -82,6 +89,9 @@ export function transformManifestForChrome(manifest) {
 export function buildExtension({ src = DEFAULT_SRC, dist = DEFAULT_DIST, zip = true } = {}) {
   const distChrome = path.join(dist, "chrome");
   const distFirefox = path.join(dist, "firefox");
+
+  // Clean Firefox output before copying so deleted assets don't linger
+  fs.rmSync(distFirefox, { recursive: true, force: true });
 
   // 1. Copy all static files
   copyDir(src, distChrome);

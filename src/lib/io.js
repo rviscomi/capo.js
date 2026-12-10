@@ -377,24 +377,19 @@ export class IO {
     const element = doc.createElement(tagName);
 
     // Extract the attribute key-value pairs from the selector (supporting CSS hex/char escapes and Unicode)
-    const attributes = selector.match(/\[((?:\\[\s\S]|[^[\]="\\])+)="((?:\\[\s\S]|[^"\\])*)"\]/g) || [];
+    const attributes = selector.matchAll(/\[((?:\\[\s\S]|[^[\]="\\])+)="((?:\\[\s\S]|[^"\\])*)"\]/g);
 
     // Set the attributes on the new element
-    attributes.forEach((attribute) => {
-      // Trim square brackets
-      attribute = attribute.slice(1, -1);
-      const delimeterPosition = attribute.indexOf("=");
-      // Everything before the =, unescaping CSS identifier escapes
-      const key = unescapeCSS(attribute.slice(0, delimeterPosition));
-      // Everything after the =, unescaping CSS string escapes (with quotes trimmed)
-      const rawValue = attribute.slice(delimeterPosition + 1);
-      const value = unescapeCSS(rawValue.slice(1, -1));
+    for (const [, rawKey, rawValue] of attributes) {
+      // Unescape CSS identifier escapes and CSS string escapes
+      const key = unescapeCSS(rawKey);
+      const value = unescapeCSS(rawValue);
       try {
         element.setAttribute(key, value);
       } catch {
         // Ignore malformed attribute names
       }
-    });
+    }
 
     return element;
   }

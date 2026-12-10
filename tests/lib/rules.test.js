@@ -755,6 +755,34 @@ describe("rules.js", () => {
         ElementWeights.OTHER,
       );
       assert.strictEqual(
+        getWeight(createElement('<script src="a.js" type="   " defer></script>'), adapter),
+        ElementWeights.OTHER,
+      );
+      assert.strictEqual(
+        getWeight(
+          createElement('<meta http-equiv="content-security-policy-report-only" content="default-src \'self\'">'),
+          adapter,
+        ),
+        ElementWeights.OTHER,
+      );
+      // Unicode whitespace (NBSP \u00a0, VT \u000b) is not WHATWG ASCII whitespace
+      assert.strictEqual(
+        getWeight(createElement('<script type="\u00a0module">console.log(1)</script>'), adapter),
+        ElementWeights.OTHER,
+      );
+      assert.strictEqual(
+        getWeight(createElement('<script type="text/javascript\u000b">console.log(1)</script>'), adapter),
+        ElementWeights.OTHER,
+      );
+      assert.strictEqual(
+        getWeight(createElement('<link rel="\u00a0preconnect" href="https://example.com">'), adapter),
+        ElementWeights.OTHER,
+      );
+      assert.strictEqual(
+        getWeight(createElement('<link rel="stylesheet\u000b" href="/a.css">'), adapter),
+        ElementWeights.OTHER,
+      );
+      assert.strictEqual(
         getWeight(createElement('<script type="module; charset=utf-8">console.log(1)</script>'), adapter),
         ElementWeights.OTHER,
       );

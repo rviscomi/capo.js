@@ -138,9 +138,9 @@ If capo.js detects a `<meta>` CSP anywhere in the `<head>`, it will log a valida
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'">`}
 />
 
-In the example above, there is a `<meta>` CSP element, so capo.js warns that "CSP meta tags disable the preload scanner due to a bug in Chrome. Use the CSP header instead."
+In the example above, there is a `<meta>` CSP element, so capo.js logs the warning `"meta CSP discouraged. See https://crbug.com/1458493."`.
 
-This validation warning is an example of capo.js being more opinionated than simply following the specification. The warning includes a recommendation to use the CSP header instead, which avoids the preload scanner issue all together. Also note that the `Content-Security-Policy-Report-Only` directive is only valid as an HTTP header and not as a `<meta http-equiv>` element.
+This validation warning is an example of capo.js being more opinionated than simply following the specification. Use the CSP HTTP header instead to avoid disabling Chrome's preload scanner. Also note that the `Content-Security-Policy-Report-Only` directive is only valid as an HTTP header and not as a `<meta http-equiv>` element.
 
 Additionally, some CSP directives are not allowed in the `<meta>` declaration:
 
@@ -182,11 +182,12 @@ If capo.js detects an invalid origin trial token, it will log a validation warni
 <meta http-equiv="origin-trial" content="invalid-token">`}
 />
 
-In the example above, capo.js warns that there is an "Invalid origin trial token". The warning also includes a reference to the `<meta>` element as well as the decoded token metadata.
+In the example above, `content="invalid-token"` cannot be decoded, so capo.js logs `"Invalid origin trial token: invalid token"` along with a reference to the `<meta>` element.
 
-In the first warning, the token contains an invalid origin. The token metadata is missing the `isThirdParty` flag and the `origin` property is set `https://googlesyndication.com:443`, which is presumably the third party that injected the token. However, because the origin of the page is different from the one in the origin trial metadata, and it wasn't registered as a third party token, it's not valid. A similar warning would appear if the origin of the page is `https://www.example.com` but the origin in the metadata is `https://example.com:443` and it's missing the `isSubdomain` flag.
+When a syntactically decodable token is present, capo.js includes the decoded token metadata and warns if:
 
-In the second warning, the origin is a valid third party, but the token is expired. In the token metadata, you can see that it expired in November 2022.
+- the token's origin does not match the page origin (e.g., a third-party origin missing `isThirdParty`, or a subdomain missing `isSubdomain`)
+- the token is expired
 
 ### No invalid `default-style` directives
 
@@ -207,7 +208,7 @@ In addition to flagging incorrect usage, capo.js will also discourage using this
 The `content-type` directive is an alias for the `charset` meta tag, which declares the document's content encoding. The [HTML spec](https://html.spec.whatwg.org/multipage/semantics.html#attr-meta-http-equiv-content-type) places strict requirements on how and where this declaration can occur:
 
 - The document cannot have both a `content-type` directive and a `charset` meta tag
-- If one does exist, the character encoding declaration must be found within the firsts 1024 bytes of the document
+- If one does exist, the character encoding declaration must be found within the first 1024 bytes of the document
 - If one does exist, the character encoding must be set to UTF-8
 
 It's valid for a document not to have either `content-type` nor `charset` meta tags, as long as the `Content-Type` HTTP header is set to UTF-8. When HTTP response headers are available (in [static mode](/capo.js/user/assessment-mode/#static-mode), the URL demo, or programmatically via `options.headers`), capo.js also validates the `Content-Type` header and warns if it disagrees with a `<meta charset>` declaration.

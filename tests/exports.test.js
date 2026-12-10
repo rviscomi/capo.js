@@ -8,9 +8,44 @@ import assert from "node:assert";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
+import { getLibraryEntryPoints } from "../scripts/build-cjs.js";
 
 const NON_LIBRARY_DIRS = ["extension", "web", "worker"];
+const ROOT_DIR = fileURLToPath(new URL("..", import.meta.url));
+const SRC_DIR = path.join(ROOT_DIR, "src");
+const DIST_CJS_DIR = path.join(ROOT_DIR, "dist", "cjs");
+
+/**
+ * Rebuild dist/cjs if it already exists on disk but is stale relative to src/.
+ * @returns {boolean} True if dist/cjs exists (and is up-to-date).
+ */
+function ensureFreshDistCjs() {
+  const cjsEntry = path.join(DIST_CJS_DIR, "index.js");
+  if (!fs.existsSync(cjsEntry)) {
+    return false;
+  }
+
+  const cjsMtime = fs.statSync(cjsEntry).mtimeMs;
+  const isStale = getLibraryEntryPoints(SRC_DIR).some((srcFile) => {
+    const relPath = path.relative(SRC_DIR, srcFile);
+    const cjsFile = path.join(DIST_CJS_DIR, relPath);
+    const cjsDts = path.join(DIST_CJS_DIR, relPath.replace(/\.js$/, ".d.ts"));
+    return !fs.existsSync(cjsFile) || !fs.existsSync(cjsDts) || fs.statSync(srcFile).mtimeMs > cjsMtime;
+  });
+
+  if (isStale) {
+    execFileSync("npm", ["run", "build:cjs"], {
+      cwd: ROOT_DIR,
+      stdio: "pipe",
+      shell: process.platform === "win32",
+    });
+  }
+
+  return true;
+}
 
 describe("Package Exports", () => {
   it("should export core analyzer functions via package entry", async () => {
@@ -88,8 +123,7 @@ describe("Package Exports", () => {
   });
 
   it("should resolve every CJS subpath with shared class identity when dist/cjs is built", async (t) => {
-    const cjsEntry = new URL("../dist/cjs/index.js", import.meta.url);
-    if (!fs.existsSync(cjsEntry)) {
+    if (!ensureFreshDistCjs()) {
       if (process.env.CI) {
         assert.fail("dist/cjs must be built in CI");
       }
@@ -211,9 +245,8 @@ describe("Package Exports", () => {
   });
 
   it("should keep published npm tarball within size limits when dist is built", (t) => {
-    const cjsEntry = new URL("../dist/cjs/index.js", import.meta.url);
     const typesEntry = new URL("../dist/types/index.d.ts", import.meta.url);
-    if (!fs.existsSync(cjsEntry) || !fs.existsSync(typesEntry)) {
+    if (!ensureFreshDistCjs() || !fs.existsSync(typesEntry)) {
       if (process.env.CI) {
         assert.fail("dist/cjs and dist/types must be built in CI");
       }

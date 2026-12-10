@@ -853,6 +853,30 @@ describe("validation.js", () => {
       );
     });
 
+    it("should give an accurate message when http-equiv content-type has missing, empty, or malformed content", () => {
+      const missingContent = createElement('<meta http-equiv="content-type">');
+      const missingRes = getCustomValidations(missingContent, adapter);
+      assert.ok(missingRes.warnings?.some((w) => w.includes('expected content="text/html; charset=utf-8"')));
+      assert.ok(missingRes.warnings?.every((w) => !w.includes("undefined")));
+      assert.strictEqual(missingRes.payload?.charset, null);
+
+      const malformedContent = createElement('<meta http-equiv="content-type" content="charset=utf-8">');
+      const malformedRes = getCustomValidations(malformedContent, adapter);
+      assert.ok(malformedRes.warnings?.some((w) => w.includes('expected content="text/html; charset=utf-8"')));
+      assert.ok(malformedRes.warnings?.every((w) => !w.includes("undefined")));
+      assert.strictEqual(malformedRes.payload?.charset, null);
+
+      const emptyQuoted = createElement('<meta http-equiv="content-type" content=\'text/html; charset=""\'>');
+      const emptyQuotedRes = getCustomValidations(emptyQuoted, adapter);
+      assert.ok(emptyQuotedRes.warnings?.some((w) => w.includes('expected content="text/html; charset=utf-8"')));
+      assert.strictEqual(emptyQuotedRes.payload?.charset, null);
+
+      const emptyAttr = createElement('<meta charset="">');
+      const emptyAttrRes = getCustomValidations(emptyAttr, adapter);
+      assert.ok(emptyAttrRes.warnings?.some((w) => w.includes("Documents are required to use UTF-8 encoding.")));
+      assert.strictEqual(emptyAttrRes.payload?.charset, null);
+    });
+
     it("should pick ruleId from failing validator when multiple validators match", () => {
       const el = createElement('<meta charset="utf-8" http-equiv="x-ua-compatible" content="IE=edge">');
       const res = getCustomValidations(el, adapter);
