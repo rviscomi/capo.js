@@ -1,0 +1,11 @@
+{
+  "name": "capo",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-09",
+  "routes": [
+    {
+      "pattern": "capo.rviscomi.dev",
+      "custom_domain": true,
+    },
+  ],
+}

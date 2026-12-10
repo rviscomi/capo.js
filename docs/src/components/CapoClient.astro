@@ -14,7 +14,7 @@ import VirtualConsole from "./VirtualConsole.astro";
   // GitHub OAuth settings - loaded from Astro environment files (.env.development / .env.production)
   const GITHUB_CLIENT_ID = import.meta.env.PUBLIC_GITHUB_CLIENT_ID;
 
-  const WORKER_AUTH_ENDPOINT = "https://capo.rviscomi.workers.dev/auth";
+  const WORKER_AUTH_ENDPOINT = "https://capo.rviscomi.dev/auth";
 
   document.addEventListener("DOMContentLoaded", init);
 
@@ -473,7 +473,7 @@ import VirtualConsole from "./VirtualConsole.astro";
     activeFetchUrl = targetUrl;
 
     const promise = (async () => {
-      const proxy = new URL("https://capo.rviscomi.workers.dev/");
+      const proxy = new URL("https://capo.rviscomi.dev/");
       proxy.searchParams.set("url", targetUrl);
       proxy.searchParams.set("format", "json");
 
