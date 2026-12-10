@@ -45,7 +45,7 @@ export function compareDocIds(a: string, b: string): number {
 }
 
 export function formatDocUrl(id: string, site?: URL, base = "/"): string {
-  const origin = site?.origin ?? "https://rviscomi.github.io";
+  const origin = site?.origin ?? "https://capo.rviscomi.dev";
   const normalizedBase = base.replace(/\/+$/, "");
   const slug = id === "index" ? "" : id.replace(/^\/+|\/+$/g, "");
   const path = slug ? `${normalizedBase}/${slug}/` : `${normalizedBase}/`;

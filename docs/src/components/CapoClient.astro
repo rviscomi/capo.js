@@ -14,7 +14,7 @@ import VirtualConsole from "./VirtualConsole.astro";
   // GitHub OAuth settings - loaded from Astro environment files (.env.development / .env.production)
   const GITHUB_CLIENT_ID = import.meta.env.PUBLIC_GITHUB_CLIENT_ID;
 
-  const API_BASE = import.meta.env.DEV ? "https://capo.rviscomi.dev/api" : "/api";
+  const API_BASE = import.meta.env.PUBLIC_API_BASE || (import.meta.env.DEV ? "https://capo.rviscomi.dev/api" : "/api");
   const WORKER_AUTH_ENDPOINT = `${API_BASE}/auth`;
 
   document.addEventListener("DOMContentLoaded", init);

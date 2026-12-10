@@ -27,7 +27,7 @@ export default defineConfig({
           tag: "meta",
           attrs: {
             property: "og:image",
-            content: "https://rviscomi.github.io/capo.js/capo-social-alt.webp",
+            content: "https://capo.rviscomi.dev/capo-social-alt.webp",
           },
         },
       ],

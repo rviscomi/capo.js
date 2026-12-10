@@ -85,9 +85,19 @@ describe("VirtualConsole", () => {
     expect(logDiv.textContent).toBe("grouped message");
   });
 
-  it("should render numbers with weight class", () => {
+  it("should render numbers with weight class without treating numeric string header values as weights", () => {
     const output = virtualConsole.renderLog(123);
     expect(output).toBe('<span class="weight">123</span>');
+
+    const headerOutput = virtualConsole.renderLog("age:", "3304");
+    expect(headerOutput).toBe("age: 3304");
+  });
+
+  it("should linkify percent-encoded URLs containing %c when no style argument follows", () => {
+    const output = virtualConsole.renderLog("link:", "<https://example.com/caf%c3%a9.css>; rel=preload; as=style");
+    expect(output).toContain(
+      '&lt;<a href="https://example.com/caf%c3%a9.css" target="_blank" rel="noopener noreferrer" class="vc-link">https://example.com/caf%c3%a9.css</a>&gt;; rel=preload; as=style',
+    );
   });
 
   it("should render elements with highlighted HTML", () => {
