@@ -553,6 +553,42 @@ describe("IO", () => {
       assert.strictEqual(calls.groupEnd, 1);
     });
 
+    it("should log clean response headers with 0 warnings when responseHeaders are provided", () => {
+      /** @type {{ groupCollapsed: any[][], log: any[][], warn: any[][], groupEnd: number }} */
+      const calls = { groupCollapsed: [], log: [], warn: [], groupEnd: 0 };
+      const output = {
+        log: (/** @type {any[]} */ ...args) => calls.log.push(args),
+        warn: (/** @type {any[]} */ ...args) => calls.warn.push(args),
+        groupCollapsed: (/** @type {any[]} */ ...args) => calls.groupCollapsed.push(args),
+        groupEnd: () => {
+          calls.groupEnd++;
+        },
+      };
+      const io = new IO(null, new Options(), output);
+
+      io.logHeaderValidations([], {
+        "content-type": ["text/html; charset=UTF-8"],
+        age: ["3304"],
+      });
+
+      assert.strictEqual(calls.groupCollapsed.length, 1);
+      assert.ok(calls.groupCollapsed[0][0].includes("HTTP response headers (0 warnings)"));
+      assert.strictEqual(calls.warn.length, 0);
+      assert.deepStrictEqual(calls.log, [["content-type: text/html; charset=UTF-8"], ["age: 3304"]]);
+      assert.strictEqual(calls.groupEnd, 1);
+
+      // Should log nothing when neither warnings nor responseHeaders are present
+      const emptyCalls = { groupCollapsed: 0, log: 0, warn: 0, groupEnd: 0 };
+      const emptyIo = new IO(null, new Options(), {
+        log: () => emptyCalls.log++,
+        warn: () => emptyCalls.warn++,
+        groupCollapsed: () => emptyCalls.groupCollapsed++,
+        groupEnd: () => emptyCalls.groupEnd++,
+      });
+      emptyIo.logHeaderValidations([]);
+      assert.deepStrictEqual(emptyCalls, { groupCollapsed: 0, log: 0, warn: 0, groupEnd: 0 });
+    });
+
     it("should fall back to document.head when static fetch returns HTTP 403/404 HTML or non-HTML content-type", async () => {
       const { document } = createDocument(
         '<title>Live Page</title><meta name="viewport" content="width=device-width">',

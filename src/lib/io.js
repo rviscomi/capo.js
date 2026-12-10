@@ -415,7 +415,7 @@ export class IO {
     });
 
     this.logValidationWarnings(result.validationWarnings);
-    this.logHeaderValidations(result.headerValidations || []);
+    this.logHeaderValidations(result.headerValidations || [], result.responseHeaders);
 
     // Log custom validations (e.g. origin trials) at the top level
     result.customValidations.forEach((v) => {
@@ -527,27 +527,42 @@ export class IO {
    * numeric values (e.g. `"5"`) are never styled as weight badges by VirtualConsole.
    *
    * @param {Array<import('../lib/validations/http-headers.js').HeaderValidation>} headerValidations
+   * @param {import('../lib/headers.js').NormalizedHeaders} [responseHeaders]
    */
-  logHeaderValidations(headerValidations) {
-    if (!this.options.isValidationEnabled() || !headerValidations || headerValidations.length === 0) {
+  logHeaderValidations(headerValidations, responseHeaders) {
+    if (!this.options.isValidationEnabled()) {
       return;
     }
 
-    const totalWarnings = headerValidations.reduce((sum, item) => sum + item.warnings.length, 0);
+    const hasWarnings = Array.isArray(headerValidations) && headerValidations.length > 0;
+    const headerEntries = responseHeaders ? Object.entries(responseHeaders) : [];
+    if (!hasWarnings && headerEntries.length === 0) {
+      return;
+    }
+
+    const totalWarnings = hasWarnings ? headerValidations.reduce((sum, item) => sum + item.warnings.length, 0) : 0;
     this.console.groupCollapsed(
       `${this.options.loggingPrefix}HTTP response headers (${totalWarnings} ${totalWarnings === 1 ? "warning" : "warnings"})`,
     );
-    headerValidations.forEach(({ header, value, warnings, payload }) => {
-      const warningText = "\n" + warnings.map((warning) => `  ❌ ${warning}`).join("\n");
-      const body = `${value}${warningText}`;
-      if (payload && Object.keys(payload).length > 0) {
-        const logPayload =
-          typeof payload.expiry === "string" ? { ...payload, expiry: new Date(payload.expiry) } : payload;
-        this.console.warn(`${header}:`, body, logPayload);
-      } else {
-        this.console.warn(`${header}:`, body);
-      }
-    });
+    if (hasWarnings) {
+      headerValidations.forEach(({ header, value, warnings, payload }) => {
+        const warningText = "\n" + warnings.map((warning) => `  ❌ ${warning}`).join("\n");
+        const body = `${value}${warningText}`;
+        if (payload && Object.keys(payload).length > 0) {
+          const logPayload =
+            typeof payload.expiry === "string" ? { ...payload, expiry: new Date(payload.expiry) } : payload;
+          this.console.warn(`${header}:`, body, logPayload);
+        } else {
+          this.console.warn(`${header}:`, body);
+        }
+      });
+    } else {
+      headerEntries.forEach(([header, values]) => {
+        values.forEach((value) => {
+          this.console.log(`${header}: ${value}`);
+        });
+      });
+    }
     this.console.groupEnd();
   }
 
