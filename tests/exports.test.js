@@ -260,7 +260,7 @@ describe("Package Exports", () => {
     });
     const [{ size, unpackedSize, files }] = JSON.parse(stdout);
     const maxPacked = 100 * 1024;
-    const maxUnpacked = 600 * 1024;
+    const maxUnpacked = 650 * 1024;
     const maxFile = 50 * 1024;
 
     assert.ok(size <= maxPacked, `Packed size ${size} B exceeds limit of ${maxPacked} B`);

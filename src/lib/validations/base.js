@@ -1,4 +1,5 @@
 import { getScriptKind } from "../rules.js";
+import { inspectCssImports } from "./style.js";
 
 /**
  * @typedef {import('../../adapters/adapter.js').AdapterInterface} AdapterInterface
@@ -41,7 +42,7 @@ function hasUrlAttribute(element, adapter) {
     return false;
   }
   if (tagName === "style") {
-    return /@import/i.test(adapter.getTextContent(element));
+    return inspectCssImports(adapter.getTextContent(element)).hasImport;
   }
   if (tagName === "meta") {
     const httpEquiv = adapter.getAttribute(element, "http-equiv");
