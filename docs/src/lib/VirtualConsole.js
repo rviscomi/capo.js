@@ -1,3 +1,5 @@
+const COLLAPSE_CONTENT_LENGTH = 100;
+
 export class VirtualConsole extends HTMLElement {
   constructor() {
     super();
@@ -41,6 +43,10 @@ export class VirtualConsole extends HTMLElement {
   }
 
   renderLog(...args) {
+    return this.renderLogArgs(args);
+  }
+
+  renderLogArgs(args, { collapsible = true } = {}) {
     let output = [];
     for (let i = 0; i < args.length; i++) {
       const arg = args[i];
@@ -55,7 +61,7 @@ export class VirtualConsole extends HTMLElement {
 
       if (typeof arg === "object" && arg !== null) {
         if (arg instanceof HTMLElement) {
-          output.push(this.renderElement(arg));
+          output.push(this.renderElement(arg, { collapsible }));
         } else {
           output.push(this.renderObject(arg));
         }
@@ -95,9 +101,38 @@ export class VirtualConsole extends HTMLElement {
     return `<span class="weight">${escapeHTML(String(arg))}</span>`;
   }
 
-  renderElement(arg) {
-    let html = escapeHTML(arg.outerHTML);
-    return `<span class="console-element" data-console-block="true">${this.highlightHTML(html)}</span>`;
+  renderElement(arg, { collapsible = true } = {}) {
+    const innerHTML = arg.innerHTML || "";
+    const isLengthy =
+      innerHTML.length > COLLAPSE_CONTENT_LENGTH || innerHTML.trim().includes("\n");
+
+    if (!collapsible || !isLengthy) {
+      const html = escapeHTML(arg.outerHTML);
+      return `<span class="console-element" data-console-block="true">${this.highlightHTML(html)}</span>`;
+    }
+
+    const outerHTML = arg.outerHTML;
+    const closingTag = `</${arg.tagName.toLowerCase()}>`;
+    const openEnd = outerHTML.length - innerHTML.length - closingTag.length;
+    const canSplit =
+      openEnd > 0 &&
+      outerHTML.endsWith(closingTag) &&
+      outerHTML.slice(openEnd, outerHTML.length - closingTag.length) === innerHTML;
+
+    if (!canSplit) {
+      const tag = escapeHTML(`<${arg.tagName.toLowerCase()}>`);
+      const close = escapeHTML(closingTag);
+      const html = escapeHTML(outerHTML);
+      return `<details class="console-element" data-console-block="true"><summary>${this.highlightHTML(tag)}<span class="console-element-ellipsis">…${this.highlightHTML(close)}</span></summary><span class="console-element-body">${this.highlightHTML(html)}</span></details>`;
+    }
+
+    const openTag = outerHTML.slice(0, openEnd);
+    const trimmedInner = innerHTML.replace(/^\r?\n/, "").replace(/\r?\n$/, "");
+    const highlightedOpen = this.highlightHTML(escapeHTML(openTag));
+    const highlightedClose = this.highlightHTML(escapeHTML(closingTag));
+    const highlightedBody = this.highlightHTML(escapeHTML(trimmedInner));
+
+    return `<details class="console-element" data-console-block="true"><summary>${highlightedOpen}<span class="console-element-ellipsis">…${highlightedClose}</span></summary><span class="console-element-body">${highlightedBody}</span><span class="console-element-close">${highlightedClose}</span></details>`;
   }
 
   renderObject(arg) {
@@ -205,7 +240,7 @@ export class VirtualConsole extends HTMLElement {
   groupCollapsed(...args) {
     const details = document.createElement("details");
     const summary = document.createElement("summary");
-    summary.innerHTML = this.renderLog(...args);
+    summary.innerHTML = this.renderLogArgs(args, { collapsible: false });
     details.appendChild(summary);
 
     if (this.group) {

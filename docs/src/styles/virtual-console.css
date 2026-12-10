@@ -101,6 +101,27 @@ virtual-console {
     padding-left: 0;
   }
 
+  details.console-element {
+    & > summary {
+      font-weight: normal;
+      padding: 0;
+    }
+
+    &[open] > summary .console-element-ellipsis {
+      display: none;
+    }
+
+    .console-element-body {
+      display: block;
+      padding-left: 2rem;
+    }
+
+    .console-element-close {
+      display: block;
+      padding-left: 1rem;
+    }
+  }
+
   pre {
     border: none !important;
     background: transparent !important;

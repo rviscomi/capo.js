@@ -165,4 +165,53 @@ describe("VirtualConsole", () => {
     );
     expect(output).not.toContain('href="https://example.com/app.js&gt"');
   });
+
+  it("should collapse lengthy multiline elements into details/summary by default", () => {
+    const style = document.createElement("style");
+    style.id = "core-block-supports-inline-css";
+    style.textContent = "\n  .a { color: red; }\n  .b { color: blue; }\n";
+    virtualConsole.log(5, style);
+
+    const details = virtualConsole.querySelector("details.console-element");
+    expect(details).toBeTruthy();
+    expect(details.hasAttribute("open")).toBe(false);
+
+    const summary = details.firstElementChild;
+    expect(summary?.tagName).toBe("SUMMARY");
+    expect(summary.textContent).toBe('<style id="core-block-supports-inline-css">…</style>');
+    expect(details.querySelector(".console-element-body")?.textContent).toContain(".a { color: red; }");
+    expect(details.querySelector(".console-element-close")?.textContent).toBe("</style>");
+  });
+
+  it("should collapse single-line elements with long innerHTML into details/summary", () => {
+    const style = document.createElement("style");
+    style.textContent = ".x{color:red}".repeat(10);
+    virtualConsole.log(style);
+
+    const details = virtualConsole.querySelector("details.console-element");
+    expect(details).toBeTruthy();
+    expect(details.hasAttribute("open")).toBe(false);
+    expect(details.querySelector("summary")?.textContent).toBe("<style>…</style>");
+  });
+
+  it("should keep short elements inline without details/summary", () => {
+    const title = document.createElement("title");
+    title.textContent = "Short Title";
+    virtualConsole.log(title);
+
+    expect(virtualConsole.querySelector("details.console-element")).toBeNull();
+    expect(virtualConsole.querySelector("span.console-element")?.textContent).toBe("<title>Short Title</title>");
+  });
+
+  it("should not nest details inside summary when groupCollapsed receives a lengthy element", () => {
+    const style = document.createElement("style");
+    style.textContent = "\n  .a { color: red; }\n  .b { color: blue; }\n";
+    virtualConsole.groupCollapsed("Group", style);
+    virtualConsole.groupEnd();
+
+    const summary = virtualConsole.querySelector("details > summary");
+    expect(summary).toBeTruthy();
+    expect(summary.querySelector("details")).toBeNull();
+    expect(summary.querySelector("span.console-element")).toBeTruthy();
+  });
 });
