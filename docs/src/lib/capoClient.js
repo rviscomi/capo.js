@@ -66,3 +66,33 @@ export function buildShareUrl(locationHref, selectedTab, urlValue, gistId) {
   shareUrl.searchParams.set("gist", gistId);
   return shareUrl;
 }
+
+/**
+ * @typedef {Object} ProxyResult
+ * @property {string} html
+ * @property {Record<string, string> | null} headers
+ * @property {string} [url]
+ * @property {number} [status]
+ */
+
+/**
+ * Parse a proxy response, supporting both JSON (`format=json`) and plain-text HTML fallbacks.
+ * @param {Response} response
+ * @returns {Promise<ProxyResult>}
+ */
+export async function parseProxyResponse(response) {
+  const contentType = (response.headers.get("content-type") || "").toLowerCase();
+  if (contentType.includes("application/json")) {
+    const data = await response.json();
+    return {
+      html: typeof data?.html === "string" ? data.html : "",
+      headers: data?.headers && typeof data.headers === "object" && !Array.isArray(data.headers) ? data.headers : null,
+      url: typeof data?.url === "string" ? data.url : undefined,
+      status: typeof data?.status === "number" ? data.status : undefined,
+    };
+  }
+  return {
+    html: await response.text(),
+    headers: null,
+  };
+}

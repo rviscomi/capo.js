@@ -7,7 +7,7 @@ import VirtualConsole from "./VirtualConsole.astro";
 <script>
   import { run } from "../../../src/web/capo.js";
   import { fetchGist, exchangeCodeForToken, createGist } from "../lib/gist.js";
-  import { resolvePageOrigin, buildRunUrl, buildShareUrl } from "../lib/capoClient.js";
+  import { resolvePageOrigin, buildRunUrl, buildShareUrl, parseProxyResponse, type ProxyResult } from "../lib/capoClient.js";
   import { highlightHTML } from "../lib/CapoWidgetElement.js";
   import type { VirtualConsole } from "../lib/VirtualConsole.js";
 
@@ -28,9 +28,9 @@ import VirtualConsole from "./VirtualConsole.astro";
   let highlightPre: HTMLElement | null = null;
   let codeEl: HTMLElement | null = null;
   let lastFetchedUrl = "";
-  let lastFetchedUrlHtml = "";
+  let lastFetchedResult: ProxyResult | null = null;
   let activeFetchController: AbortController | null = null;
-  let activeFetchPromise: Promise<string> | null = null;
+  let activeFetchPromise: Promise<ProxyResult> | null = null;
   let activeFetchUrl: string | null = null;
 
   function syncHighlight() {
@@ -215,7 +215,7 @@ import VirtualConsole from "./VirtualConsole.astro";
 
           if (savedLastUrl && savedLastHtml) {
             lastFetchedUrl = savedLastUrl;
-            lastFetchedUrlHtml = savedLastHtml;
+            lastFetchedResult = { html: savedLastHtml, headers: null };
           }
 
           if (tab === "URL" && savedUrl && url) {
@@ -269,11 +269,11 @@ import VirtualConsole from "./VirtualConsole.astro";
         return;
       }
       try {
-        if (lastFetchedUrl !== url.value || !lastFetchedUrlHtml) {
+        if (lastFetchedUrl !== url.value || !lastFetchedResult) {
           shareBtn.disabled = true;
           shareBtn.textContent = "Fetching HTML...";
         }
-        htmlContent = await getStaticHTML(url.value);
+        htmlContent = (await fetchProxyResult(url.value)).html;
       } catch (e: any) {
         shareBtn.disabled = false;
         shareBtn.innerHTML = originalContent;
@@ -317,7 +317,7 @@ import VirtualConsole from "./VirtualConsole.astro";
             url: selectedTab === "URL" ? url?.value : null,
             markup: selectedTab === "HTML" ? markup?.value : null,
             lastFetchedUrl: lastFetchedUrl,
-            lastFetchedUrlHtml: lastFetchedUrlHtml,
+            lastFetchedUrlHtml: lastFetchedResult?.html ?? "",
           }),
         );
       } catch (e) {
@@ -399,7 +399,7 @@ import VirtualConsole from "./VirtualConsole.astro";
 
   async function handleSubmit() {
     try {
-      const html = await getHtml();
+      const { html, headers, finalUrl } = await getInput();
       if (!virtualConsole) return;
       if (typeof virtualConsole.clear !== "function" && typeof customElements !== "undefined") {
         await customElements.whenDefined("virtual-console");
@@ -407,8 +407,13 @@ import VirtualConsole from "./VirtualConsole.astro";
       if (typeof virtualConsole.clear !== "function") return;
       virtualConsole.clear();
       const selectedTab = getSelectedTab();
-      const pageOrigin = resolvePageOrigin(selectedTab, url?.value, location.href);
+      const pageOrigin = resolvePageOrigin(selectedTab, finalUrl || url?.value, location.href);
       run(html, virtualConsole, { pageOrigin });
+      if (headers && Object.keys(headers).length > 0) {
+        virtualConsole.groupCollapsed("capo.js HTTP response headers");
+        virtualConsole.log(headers);
+        virtualConsole.groupEnd();
+      }
     } catch (e: any) {
       if (e.name === "AbortError") return;
       console.error("Capo error", e);
@@ -416,8 +421,10 @@ import VirtualConsole from "./VirtualConsole.astro";
     }
   }
 
-  async function getHtml(): Promise<string> {
+  async function getInput(): Promise<{ html: string; headers: Record<string, string> | null; finalUrl?: string }> {
     let html: string | undefined;
+    let headers: Record<string, string> | null = null;
+    let finalUrl: string | undefined;
     const selectedTab = getSelectedTab();
 
     if (selectedTab === "URL") {
@@ -428,7 +435,10 @@ import VirtualConsole from "./VirtualConsole.astro";
       if (nextUrl) {
         history.replaceState(null, "", nextUrl);
       }
-      html = await getStaticHTML(url.value);
+      const result = await fetchProxyResult(url.value);
+      html = result.html;
+      headers = result.headers;
+      finalUrl = result.url;
     } else {
       html = markup?.value;
     }
@@ -437,12 +447,12 @@ import VirtualConsole from "./VirtualConsole.astro";
       throw new Error("Unable to run. Invalid HTML.");
     }
 
-    return html;
+    return { html, headers, finalUrl };
   }
 
-  async function getStaticHTML(targetUrl: string): Promise<string> {
-    if (lastFetchedUrl === targetUrl && lastFetchedUrlHtml) {
-      return lastFetchedUrlHtml;
+  async function fetchProxyResult(targetUrl: string): Promise<ProxyResult> {
+    if (lastFetchedUrl === targetUrl && lastFetchedResult) {
+      return lastFetchedResult;
     }
 
     if (activeFetchUrl === targetUrl && activeFetchPromise) {
@@ -460,6 +470,7 @@ import VirtualConsole from "./VirtualConsole.astro";
     const promise = (async () => {
       const proxy = new URL("https://capo.rviscomi.workers.dev/");
       proxy.searchParams.set("url", targetUrl);
+      proxy.searchParams.set("format", "json");
 
       const response = await fetch(proxy, { signal: controller.signal });
 
@@ -482,12 +493,12 @@ import VirtualConsole from "./VirtualConsole.astro";
         );
       }
 
-      const text = await response.text();
+      const result = await parseProxyResponse(response);
 
       lastFetchedUrl = targetUrl;
-      lastFetchedUrlHtml = text;
+      lastFetchedResult = result;
 
-      return text;
+      return result;
     })();
     activeFetchPromise = promise;
 

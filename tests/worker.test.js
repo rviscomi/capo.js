@@ -601,6 +601,50 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
     }
   });
 
+  await t.test("returns JSON with headers and final URL when format=json", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (targetUrl) => {
+      if (targetUrl === "https://example.com/") {
+        return new Response(null, {
+          status: 302,
+          headers: { Location: "https://example.com/final" },
+        });
+      }
+      assert.equal(targetUrl, "https://example.com/final");
+      return new Response("<html><head></head></html>", {
+        status: 200,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Content-Security-Policy": "default-src 'self'",
+          Link: "<https://cdn.example.com>; rel=preconnect",
+        },
+      });
+    };
+
+    try {
+      const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com&format=json", {
+        headers: { Origin: "http://localhost:3000" },
+      });
+      const response = await worker.fetch(request, {});
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("Content-Type"), "application/json;charset=utf-8");
+      assert.equal(response.headers.get("Access-Control-Allow-Origin"), "http://localhost:3000");
+      const data = await response.json();
+      assert.deepEqual(data, {
+        url: "https://example.com/final",
+        status: 200,
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "content-security-policy": "default-src 'self'",
+          link: "<https://cdn.example.com>; rel=preconnect",
+        },
+        html: "<html><head></head></html>",
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   await t.test("returns 502 on fetch failure", async () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = async () => {

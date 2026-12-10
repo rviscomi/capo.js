@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { describe, it, expect } from "vitest";
-import { resolvePageOrigin, buildRunUrl, buildShareUrl } from "../src/lib/capoClient.js";
+import { resolvePageOrigin, buildRunUrl, buildShareUrl, parseProxyResponse } from "../src/lib/capoClient.js";
 
 describe("capoClient helpers", () => {
   describe("resolvePageOrigin", () => {
@@ -91,6 +91,42 @@ describe("capoClient helpers", () => {
       );
       expect(shareUrl.searchParams.has("url")).toBe(false);
       expect(shareUrl.searchParams.get("gist")).toBe("deadbeef");
+    });
+  });
+
+  describe("parseProxyResponse", () => {
+    it("parses JSON response with html, headers, url, and status", async () => {
+      const response = new Response(
+        JSON.stringify({
+          url: "https://example.com/final",
+          status: 200,
+          headers: { "content-type": "text/html", link: "<https://cdn.example.com>; rel=preconnect" },
+          html: "<html><head></head></html>",
+        }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json;charset=utf-8" },
+        },
+      );
+      const result = await parseProxyResponse(response);
+      expect(result).toEqual({
+        url: "https://example.com/final",
+        status: 200,
+        headers: { "content-type": "text/html", link: "<https://cdn.example.com>; rel=preconnect" },
+        html: "<html><head></head></html>",
+      });
+    });
+
+    it("falls back to plain-text HTML when response is not JSON", async () => {
+      const response = new Response("<html><head></head></html>", {
+        status: 200,
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+      });
+      const result = await parseProxyResponse(response);
+      expect(result).toEqual({
+        html: "<html><head></head></html>",
+        headers: null,
+      });
     });
   });
 });

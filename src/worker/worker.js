@@ -3,7 +3,7 @@
  *
  * - Proxies requests ONLY from allowed origins using CORS.
  * - Accepts a POST request to `/auth` with `{ code, redirect_uri }` to exchange GitHub OAuth codes for access tokens.
- * - Accepts a `url` GET parameter to proxy HTML text responses from target sites.
+ * - Accepts a `url` GET parameter to proxy HTML text responses from target sites (or JSON with `{ url, status, headers, html }` when `format=json` is passed).
  */
 
 const ALLOWED_ORIGINS = [
@@ -385,6 +385,24 @@ async function handleRequest(request, env) {
   const { text, tooLarge } = bodyResult;
   if (tooLarge) {
     return new CorsResponse(origin, "Response body too large", { status: 413 });
+  }
+
+  const format = url.searchParams.get("format");
+  if (format === "json") {
+    return new CorsResponse(
+      origin,
+      JSON.stringify({
+        url: currentUrl.toString(),
+        status: response.status,
+        headers: Object.fromEntries(response.headers.entries()),
+        html: text ?? "",
+      }),
+      {
+        headers: {
+          "Content-Type": "application/json;charset=utf-8",
+        },
+      },
+    );
   }
 
   return new CorsResponse(origin, text ?? "", {
