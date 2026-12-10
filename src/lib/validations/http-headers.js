@@ -43,6 +43,7 @@ import { UNSUPPORTED_PRELOAD_AS } from "./preload.js";
  * @typedef {Object} ValidateHeadersResult
  * @property {HeaderValidation[]} headerValidations - Category 1 & 2 header validation findings
  * @property {CustomValidation[]} crossValidations - Category 3 element-targeted cross-boundary findings
+ * @property {NormalizedHeaders} [normalizedHeaders] - Normalized HTTP response headers
  */
 
 const VALID_FETCH_PRIORITY = new Set(["high", "low", "auto"]);
@@ -1135,7 +1136,7 @@ function validateHeaderHeadIntersections(normalized, parsedHeaderInfo, headNode,
 export function validateHeaders(headersInput, headNode = null, adapter = null, options = {}) {
   const normalized = normalizeHeaders(headersInput);
   if (Object.keys(normalized).length === 0) {
-    return { headerValidations: [], crossValidations: [] };
+    return { headerValidations: [], crossValidations: [], normalizedHeaders: normalized };
   }
 
   const effectiveDocUrl = resolveEffectivePageUrl(options.pageUrl, options.pageOrigin);
@@ -1190,5 +1191,5 @@ export function validateHeaders(headersInput, headNode = null, adapter = null, o
       ? validateHeaderHeadIntersections(normalized, { charset, headerTokens, linkEntries }, headNode, adapter, docUrl)
       : [];
 
-  return { headerValidations, crossValidations };
+  return { headerValidations, crossValidations, normalizedHeaders: normalized };
 }

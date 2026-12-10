@@ -42,6 +42,7 @@ import { resolveEffectivePageUrl, validateHeaders } from "./lib/validations/http
  * @property {Array<ValidationWarning>} validationWarnings - Document-level validation warnings
  * @property {Array<CustomValidation>} customValidations - Element-level validation warnings
  * @property {Array<HeaderValidation>} headerValidations - HTTP response header validation warnings
+ * @property {import('./lib/headers.js').NormalizedHeaders} [responseHeaders] - Normalized HTTP response headers when provided
  * @property {any} headElement - Reference to the analyzed head element
  */
 
@@ -110,12 +111,17 @@ export function analyzeHead(headNode, adapter, options = {}) {
   // Pass 4: Validate HTTP response headers and cross-boundary (<head> <-> HTTP header) intersections
   /** @type {Array<HeaderValidation>} */
   let headerValidations = [];
+  /** @type {import('./lib/headers.js').NormalizedHeaders | undefined} */
+  let responseHeaders;
   if (includeHeaderValidations && headers) {
     const headerResult = validateHeaders(headers, headNode, adapter, {
       pageOrigin: effectivePageUrl,
       pageUrl: effectivePageUrl,
     });
     headerValidations = headerResult.headerValidations;
+    if (headerResult.normalizedHeaders && Object.keys(headerResult.normalizedHeaders).length > 0) {
+      responseHeaders = headerResult.normalizedHeaders;
+    }
 
     if (includeCustomValidations && headerResult.crossValidations.length > 0) {
       for (const cross of headerResult.crossValidations) {
@@ -146,6 +152,7 @@ export function analyzeHead(headNode, adapter, options = {}) {
     validationWarnings,
     customValidations,
     headerValidations,
+    ...(responseHeaders ? { responseHeaders } : {}),
     headElement: headNode,
   };
 }
