@@ -162,19 +162,17 @@ Asynchronous scripts are downloaded in parallel to parsing and executed as soon 
 
 Because they don't block parsing, capo.js recommends placing them early in the document to start the download as soon as possible.
 
-## <InlineCapoWeightBars weight="7" /> 7. Import styles
+## <InlineCapoWeightBars weight="7" /> 7. Import styles _(deprecated)_
 
 ### `@import`
 
-:::caution[Performance warning]
-capo.js discourages using `@import` in favor of the [`<link rel=stylesheet>`](#link-relstylesheet) element. See [don't use @import](http://stevesouders.com/blog/2009/04/09/dont-use-import/) for more information.
+:::caution[Deprecated weight category]
+The dedicated **Import styles** (`ElementWeights.IMPORT_STYLES`) weight category and `isImportStyles()` detector are deprecated in `v2.x` and scheduled for removal in `v3.0` ([#162](https://github.com/rviscomi/capo.js/issues/162)). In `v3.0`, inline `<style>` elements will be weighted under [**Synchronous styles**](#style) while `@import` usage is flagged by [validation](/user/validation/#no-css-import-in-style).
 :::
 
-The `@import` rule is used to import style rules from other style sheets.
+The `@import` rule imports style rules from other stylesheets, creating sequential request chains instead of allowing the browser to download stylesheets in parallel. capo.js discourages `@import` in `<style>` elements in favor of [`<link rel=stylesheet>`](#link-relstylesheet) and flags `@import` rules as a [validation warning](/user/validation/#no-css-import-in-style) (see [don't use `@import`](https://www.stevesouders.com/blog/2009/04/09/dont-use-import/)).
 
-Because `@import` rules must precede all other types of rules, capo.js recommends placing them early in the document.
-
-capo.js scans the content of `<style>` tags for `@import` rules. If found, the entire `<style>` element is given a higher weight to encourage moving it earlier in the document, or ideally, replacing the `@import` with a `<link rel=stylesheet>` element.
+In `v2.x`, capo.js continues to assign non-print `<style>` tags containing `@import` to this weight tier for backwards compatibility.
 
 ## <InlineCapoWeightBars weight="6" /> 6. Synchronous scripts
 

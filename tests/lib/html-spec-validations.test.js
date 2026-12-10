@@ -659,5 +659,65 @@ describe("HTML spec validation rules", () => {
       assert.strictEqual(res.ruleId, "valid-style");
       assert.ok((res.warnings || []).some((w) => w.includes("non-conforming")));
     });
+
+    it("should discourage @import in <style> without flagging misplaced warning when placed at top", () => {
+      for (const css of [
+        '@import url("fonts.css");',
+        '@IMPORT "theme.css" screen;',
+        '<!-- @import url("legacy.css"); -->',
+        '@charset "UTF-8"; @layer reset, base; @import url("base.css") layer(base);',
+      ]) {
+        const el = createElement(`<style>${css}</style>`);
+        assert.strictEqual(hasValidationWarning(el, adapter), true, `Expected warning for: ${css}`);
+        const res = getCustomValidations(el, adapter);
+        assert.strictEqual(res.ruleId, "valid-style");
+        assert.strictEqual(res.warnings?.length, 1, `Expected 1 warning for: ${css}`);
+        assert.ok(res.warnings?.[0].includes('use <link rel="stylesheet"> instead'));
+      }
+    });
+
+    it("should warn both about @import usage and ignored placement when @import follows rules or is nested", () => {
+      for (const css of [
+        'body { margin: 0; } @import url("fonts.css");',
+        '@layer base { body { margin: 0; } } @import url("late.css");',
+        '@media (min-width: 600px) { @import url("desktop.css"); }',
+        '@font-face { font-family: X; src: url("x.woff2"); } @import "after-font.css";',
+      ]) {
+        const el = createElement(`<style>${css}</style>`);
+        assert.strictEqual(hasValidationWarning(el, adapter), true, `Expected warning for: ${css}`);
+        const res = getCustomValidations(el, adapter);
+        assert.strictEqual(res.ruleId, "valid-style");
+        assert.strictEqual(res.warnings?.length, 2, `Expected 2 warnings for: ${css}`);
+        assert.ok((res.warnings || []).some((w) => w.includes('use <link rel="stylesheet"> instead')));
+        assert.ok((res.warnings || []).some((w) => w.includes("ignored by browsers")));
+      }
+    });
+
+    it("should NOT false-positive on @import in CSS comments, strings, URLs, escaped selectors, or non-CSS types", () => {
+      for (const html of [
+        '<style>/* @import url("commented.css"); */ body { color: red; }</style>',
+        '<style>.tip::before { content: "Avoid @import in CSS"; }</style>',
+        "<style>.tip::after { content: '@import url(foo.css)'; }</style>",
+        "<style>.bg { background: url(https://example.com/assets/@import;v=1.png); }</style>",
+        "<style>.before\\:content-\\[\\'\\@import\\'\\]::before { content: '@import'; }</style>",
+        "<style>@import-custom { color: red; }</style>",
+      ]) {
+        const el = createElement(html);
+        assert.strictEqual(hasValidationWarning(el, adapter), false, `Unexpected warning for: ${html}`);
+      }
+
+      // Non-CSS style blocks should only warn about the non-conforming type attribute, not CSS @import rules
+      const nonCss = createElement('<style type="text/less">@import "mixins.less";</style>');
+      const nonCssRes = getCustomValidations(nonCss, adapter);
+      assert.strictEqual(nonCssRes.warnings?.length, 1);
+      assert.ok(nonCssRes.warnings?.[0].includes("non-conforming"));
+
+      // Commented-out @import should not count as a URL-fetching <style> before <base href> or <meta name="referrer">
+      const { head } = createDocument(
+        '<style>/* @import "old.css"; */ body { margin: 0; }</style><base href="/app/"><meta name="referrer" content="no-referrer">',
+      );
+      assert.strictEqual(hasValidationWarning(head.querySelector("base"), adapter), false);
+      assert.strictEqual(hasValidationWarning(head.querySelector("meta"), adapter), false);
+    });
   });
 });
