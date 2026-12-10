@@ -139,7 +139,7 @@ With Capo active, the actual `<head>` order matches the optimal sorted order 1:1
 
 ## How it works
 
-Capo intercepts the rendered page output using standard PHP output buffering. It parses `<head>` tags into discrete tokens, assigns each element a priority weight according to the [Capo rules](/capo.js/user/rules/), and outputs them in optimal sequence before delivering HTML to the browser (or your page caching plugin).
+Capo intercepts the rendered page output using standard PHP output buffering. It parses `<head>` tags into discrete tokens, assigns each element a priority weight according to the [Capo rules](/user/rules/), and outputs them in optimal sequence before delivering HTML to the browser (or your page caching plugin).
 
 :::note[Deterministic stable sorting]
 Capo uses a **deterministic stable sort** for all elements sharing the same priority weight (such as multiple standard stylesheets at Weight 4, or multiple synchronous scripts at Weight 5). Elements across different weight tiers are reorganized intentionally according to browser rendering priorities.
@@ -179,7 +179,7 @@ To compare your site's HTML before and after Capo without deactivating the plugi
 - **Optimized (Default):** `https://example.com/`
 - **Unoptimized Raw Output:** `https://example.com/?capo=off`
 
-You can test both URLs with the [Capo Browser Extension](/capo.js/user/extension/) or in the [Capo.js Web Demo](/capo.js/user/demo/).
+You can test both URLs with the [Capo Browser Extension](/user/extension/) or in the [Capo.js Web Demo](/user/demo/).
 
 ---
 
@@ -229,5 +229,5 @@ The WordPress plugin repository maintains continuous 1:1 test parity with `@rvis
 
 - [Capo WordPress Plugin on GitHub](https://github.com/rviscomi/capo-wp)
 - [Capo.js GitHub Repository](https://github.com/rviscomi/capo.js)
-- [Capo.js Browser Extension](/capo.js/user/extension/)
-- [Capo Rules Specification](/capo.js/user/rules/)
+- [Capo.js Browser Extension](/user/extension/)
+- [Capo Rules Specification](/user/rules/)

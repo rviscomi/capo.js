@@ -11,7 +11,7 @@ In static mode, capo.js analyzes the server-rendered HTML of the page. This is a
 
 1.  capo.js fetches the current page's URL.
 2.  It parses the response body to extract the `<head>` element.
-3.  It captures the document's HTTP response headers (when same-origin, not Service Worker-controlled, and not redirected) for [HTTP response header validation](/capo.js/user/validation/#http-response-header-validation).
+3.  It captures the document's HTTP response headers (when same-origin, not Service Worker-controlled, and not redirected) for [HTTP response header validation](/user/validation/#http-response-header-validation).
 4.  It analyzes the elements within this static `<head>` alongside those response headers.
 
 Static mode is ideal when you want to see how the page is delivered from the server, before any client-side JavaScript has modified the DOM. This is useful for identifying issues with the initial HTML structure and HTTP response headers.

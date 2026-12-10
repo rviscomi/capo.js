@@ -10,7 +10,7 @@ import CapoWidget from "../../../components/CapoWidget.astro";
 The `<head>` element sets up all of the necessary metadata for a page to load properly and performantly. capo.js performs a number of validation checks on the `<head>` to ensure it meets modern best practices.
 
 :::tip
-Validation is enabled by default. To disable it, see the [configuration](/capo.js/user/config/#validation) options.
+Validation is enabled by default. To disable it, see the [configuration](/user/config/#validation) options.
 :::
 
 There are a few ways to see when an element is invalid:
@@ -169,7 +169,7 @@ capo.js decodes these tokens and validates their metadata to ensure that:
 - the origin is an allowed third party
 
 :::caution[Origin trial validation with static evaluation]
-Embedded third parties may dynamically inject origin trial `<meta>` elements in order for them to make use of experimental features. By default, capo.js will only evaluate elements in the static `<head>`, so these elements will not be validated. Enable the [dynamic evaluation](/capo.js/user/config/#static-and-dynamic-evaluation) option to validate them.
+Embedded third parties may dynamically inject origin trial `<meta>` elements in order for them to make use of experimental features. By default, capo.js will only evaluate elements in the static `<head>`, so these elements will not be validated. Enable the [dynamic evaluation](/user/config/#static-and-dynamic-evaluation) option to validate them.
 
 When evaluating HTML programmatically or in non-browser environments (e.g. linters or external URL fetchers), pass the `pageOrigin` option to `analyzeHead(headNode, adapter, { pageOrigin: 'https://example.com' })` so origin trial tokens are validated against the target page origin instead of `document.location`.
 :::
@@ -211,7 +211,7 @@ The `content-type` directive is an alias for the `charset` meta tag, which decla
 - If one does exist, the character encoding declaration must be found within the first 1024 bytes of the document
 - If one does exist, the character encoding must be set to UTF-8
 
-It's valid for a document not to have either `content-type` nor `charset` meta tags, as long as the `Content-Type` HTTP header is set to UTF-8. When HTTP response headers are available (in [static mode](/capo.js/user/assessment-mode/#static-mode), the URL demo, or programmatically via `options.headers`), capo.js also validates the `Content-Type` header and warns if it disagrees with a `<meta charset>` declaration.
+It's valid for a document not to have either `content-type` nor `charset` meta tags, as long as the `Content-Type` HTTP header is set to UTF-8. When HTTP response headers are available (in [static mode](/user/assessment-mode/#static-mode), the URL demo, or programmatically via `options.headers`), capo.js also validates the `Content-Type` header and warns if it disagrees with a `<meta charset>` declaration.
 
 <CapoWidget
   snippet={`<meta charset="utf-8">

@@ -8,7 +8,7 @@ hero:
     file: ../../assets/capo256.png
   actions:
     - text: Get the extension
-      link: /capo.js/user/extension/
+      link: /user/extension/
       icon: puzzle
       variant: primary
     - text: Browse the source
@@ -32,7 +32,7 @@ This tool was built by [Rick Viscomi](https://twitter.com/rick_viscomi) and dire
 <meta charset="utf-8">`}
 />
 
-<LinkButton href="/capo.js/user/demo/" icon="rocket">
+<LinkButton href="/user/demo/" icon="rocket">
   Try it live
 </LinkButton>
 
@@ -48,7 +48,7 @@ Capo helps you identify which elements are out of order.
 2. Click the Capo icon in the browser toolbar on any page
 3. Explore the console logs for detailed results
 
-See the [quick start guide](/capo.js/user/quick-start/) for more details.
+See the [quick start guide](/user/quick-start/) for more details.
 
 ![Capo running in Chrome](../../assets/capo-chrome.png)
 
@@ -56,11 +56,11 @@ For applications that add lots of dynamic content to the `<head>` on the client,
 
 ### Browser extension
 
-Install the Capo extension for [Chrome](https://chromewebstore.google.com/detail/capo-get-your-%3Chead%3E-in-o/ohabpnaccigjhkkebjofhpmebofgpbeb) or [Firefox](https://addons.mozilla.org/en-US/firefox/addon/capo-get-your-head-in-order/) for one-click visual `<head>` diagnostics on any web page. See the [extension guide](/capo.js/user/extension/).
+Install the Capo extension for [Chrome](https://chromewebstore.google.com/detail/capo-get-your-%3Chead%3E-in-o/ohabpnaccigjhkkebjofhpmebofgpbeb) or [Firefox](https://addons.mozilla.org/en-US/firefox/addon/capo-get-your-head-in-order/) for one-click visual `<head>` diagnostics on any web page. See the [extension guide](/user/extension/).
 
 ### WordPress plugin
 
-Running WordPress? The official [Capo WordPress Plugin](/capo.js/user/wordpress/) automatically reorganizes your site's `<head>` on the fly via output buffering. It includes zero-configuration sorting, page cache compatibility, and integrated Site Health diagnostics.
+Running WordPress? The official [Capo WordPress Plugin](/user/wordpress/) automatically reorganizes your site's `<head>` on the fly via output buffering. It includes zero-configuration sorting, page cache compatibility, and integrated Site Health diagnostics.
 
 ### Other
 
@@ -72,7 +72,7 @@ Another idea would be to use something like Cloudflare workers to inject the scr
 
 The script logs two info groups to the console: the actual order of the `<head>`, and the optimal order. In this collapsed view, you can see at a glance whether there are any high impact elements out of order.
 
-Each "weight" has a corresponding color, with red being the highest and blue/grey being the lowest. See [rules.js](https://github.com/rviscomi/capo.js/blob/main/src/lib/rules.js) for the exact mapping.
+Each "weight" has a corresponding color, with red being the highest and blue/grey being the lowest. See [rules.js](https://github.com/rviscomi/blob/main/src/lib/rules.js) for the exact mapping.
 
 Here are a few examples.
 
@@ -81,7 +81,7 @@ Here are a few examples.
 <img
   width="1314"
   alt="image"
-  src="https://github.com/rviscomi/capo.js/assets/1120896/5c19e758-9f88-42c1-81e8-9f757a6c92be"
+  src="https://github.com/rviscomi/assets/1120896/5c19e758-9f88-42c1-81e8-9f757a6c92be"
 />
 
 ### `docs.github.io`
@@ -89,7 +89,7 @@ Here are a few examples.
 <img
   width="819"
   alt="image"
-  src="https://github.com/rviscomi/capo.js/assets/1120896/798a0e99-04dd-4d27-a241-b5d77320a46e"
+  src="https://github.com/rviscomi/assets/1120896/798a0e99-04dd-4d27-a241-b5d77320a46e"
 />
 
 ### `web.dev`
@@ -97,7 +97,7 @@ Here are a few examples.
 <img
   width="842"
   alt="image"
-  src="https://github.com/rviscomi/capo.js/assets/1120896/fe6bb67c-697a-4fdf-aa28-52429239fcf5"
+  src="https://github.com/rviscomi/assets/1120896/fe6bb67c-697a-4fdf-aa28-52429239fcf5"
 />
 
 ### `stackoverflow.com`
@@ -105,7 +105,7 @@ Here are a few examples.
 <img
   width="626"
   alt="image"
-  src="https://github.com/rviscomi/capo.js/assets/1120896/8964fed2-e933-4795-ada6-79c56cbc416d"
+  src="https://github.com/rviscomi/assets/1120896/8964fed2-e933-4795-ada6-79c56cbc416d"
 />
 
 ## Detailed view
@@ -119,14 +119,14 @@ Here you can see a drilled-down view of the end of the `<head>` for the NYT site
 <img
   width="472"
   alt="image"
-  src="https://github.com/rviscomi/capo.js/assets/1120896/c0342d54-9e23-4b91-8df1-277c251ee0c5"
+  src="https://github.com/rviscomi/assets/1120896/c0342d54-9e23-4b91-8df1-277c251ee0c5"
 />
 
 ## Next steps
 
 <CardGrid stagger>
   <Card title="Try it" icon="open-book">
-    Read the [quick start guide](/capo.js/user/quick-start/).
+    Read the [quick start guide](/user/quick-start/).
   </Card>
   <Card title="Get the extension" icon="external">
     Install Capo for
@@ -134,12 +134,12 @@ Here you can see a drilled-down view of the end of the `<head>` for the NYT site
     [Firefox](https://addons.mozilla.org/en-US/firefox/addon/capo-get-your-head-in-order/).
   </Card>
   <Card title="Optimize WordPress" icon="puzzle">
-    Install the [Capo WordPress plugin](/capo.js/user/wordpress/) for automatic server-side `<head>` sorting.
+    Install the [Capo WordPress plugin](/user/wordpress/) for automatic server-side `<head>` sorting.
   </Card>
   <Card title="Start contributing" icon="setting">
-    [Contribute](/capo.js/developer/contributing/) to the Capo project.
+    [Contribute](/developer/contributing/) to the Capo project.
   </Card>
   <Card title="Submit an issue" icon="error">
-    Something not working? [File an issue on GitHub.](https://github.com/rviscomi/capo.js/issues/new)
+    Something not working? [File an issue on GitHub.](https://github.com/rviscomi/issues/new)
   </Card>
 </CardGrid>

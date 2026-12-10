@@ -2,8 +2,7 @@ import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
 
 export default defineConfig({
-  site: "https://rviscomi.github.io",
-  base: "/capo.js",
+  site: "https://capo.rviscomi.dev",
   integrations: [
     starlight({
       title: "capo.js",

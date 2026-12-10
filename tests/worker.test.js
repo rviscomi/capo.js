@@ -866,4 +866,48 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
       globalThis.fetch = originalFetch;
     }
   });
+
+  await t.test("supports /api endpoint with same-origin Sec-Fetch-Site and capo.rviscomi.dev origin", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => {
+      return new Response("<html><head></head></html>", {
+        status: 200,
+        headers: { "Content-Type": "text/html" },
+      });
+    };
+
+    try {
+      const sameOriginReq = new Request("https://capo.rviscomi.dev/api?url=https%3A%2F%2Fexample.com&format=json", {
+        headers: { "Sec-Fetch-Site": "same-origin" },
+      });
+      const sameOriginRes = await worker.fetch(sameOriginReq, {});
+      assert.equal(sameOriginRes.status, 200);
+      assert.equal(sameOriginRes.headers.get("Content-Type"), "application/json;charset=utf-8");
+
+      const unknownRes = await worker.fetch(
+        new Request("https://capo.rviscomi.dev/api/unknown", {
+          headers: { Origin: "https://capo.rviscomi.dev" },
+        }),
+        {},
+      );
+      assert.equal(unknownRes.status, 404);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  await t.test("supports /api/auth endpoint for capo.rviscomi.dev origin", async () => {
+    const request = new Request("https://capo.rviscomi.dev/api/auth", {
+      method: "POST",
+      headers: {
+        Origin: "https://capo.rviscomi.dev",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ redirect_uri: "https://capo.rviscomi.dev/user/demo/" }),
+    });
+    const response = await worker.fetch(request, {});
+    assert.equal(response.status, 400);
+    const body = await response.json();
+    assert.deepEqual(body, { error: "Missing code" });
+  });
 });
