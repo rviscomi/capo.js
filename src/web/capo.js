@@ -11,7 +11,7 @@ const FORCED_OPTIONS = {
  * Interface for the capo.js web client.
  *
  * For configuration options see:
- * https://rviscomi.github.io/capo.js/user/config/
+ * https://capo.rviscomi.dev/user/config/
  *
  * @param {string} input HTML string
  * @param {any} output Mock console implementation

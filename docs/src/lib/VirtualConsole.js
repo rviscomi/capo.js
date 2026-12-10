@@ -54,7 +54,7 @@ export class VirtualConsole extends HTMLElement {
         continue;
       }
 
-      if (typeof arg === "number" || (typeof arg === "string" && /^\d+$/.test(arg.trim()))) {
+      if (typeof arg === "number") {
         output.push(this.renderNumber(arg));
         continue;
       }
@@ -152,7 +152,7 @@ export class VirtualConsole extends HTMLElement {
 
   renderConsoleStyle(arg, args, index) {
     const fragments = arg.split("%c");
-    if (fragments.length == 1) {
+    if (fragments.length == 1 || typeof args[index + 1] !== "string") {
       return { html: linkifyURLs(escapeHTML(arg)), skipArgs: 0 };
     }
 

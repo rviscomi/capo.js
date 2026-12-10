@@ -2,8 +2,7 @@ import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
 
 export default defineConfig({
-  site: "https://rviscomi.github.io",
-  base: "/capo.js",
+  site: "https://capo.rviscomi.dev",
   integrations: [
     starlight({
       title: "capo.js",
@@ -28,7 +27,7 @@ export default defineConfig({
           tag: "meta",
           attrs: {
             property: "og:image",
-            content: "https://rviscomi.github.io/capo.js/capo-social-alt.webp",
+            content: "https://capo.rviscomi.dev/capo-social-alt.webp",
           },
         },
       ],

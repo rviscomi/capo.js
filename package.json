@@ -14,7 +14,7 @@
   "bugs": {
     "url": "https://github.com/rviscomi/capo.js/issues"
   },
-  "homepage": "https://rviscomi.github.io/capo.js/",
+  "homepage": "https://capo.rviscomi.dev/",
   "files": [
     "src",
     "!src/extension",

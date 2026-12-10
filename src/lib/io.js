@@ -415,7 +415,7 @@ export class IO {
     });
 
     this.logValidationWarnings(result.validationWarnings);
-    this.logHeaderValidations(result.headerValidations || []);
+    this.logHeaderValidations(result.headerValidations || [], result.responseHeaders);
 
     // Log custom validations (e.g. origin trials) at the top level
     result.customValidations.forEach((v) => {
@@ -520,34 +520,47 @@ export class IO {
   }
 
   /**
-   * Log HTTP response header validation findings in a collapsed console group.
-   * Passes the canonical header prefix (`"${header}:"`) as the first argument and
-   * `"${value}\n  ❌ ..."` as the second argument so untrusted `%` sequences in header
-   * values are never interpreted as DevTools printf/CSS format specifiers and standalone
-   * numeric values (e.g. `"5"`) are never styled as weight badges by VirtualConsole.
+   * Log HTTP response header warnings and captured headers in a collapsed group.
+   * Passes `"${header}:"` and `value` as separate args to prevent printf/CSS injection.
    *
    * @param {Array<import('../lib/validations/http-headers.js').HeaderValidation>} headerValidations
+   * @param {import('../lib/headers.js').NormalizedHeaders} [responseHeaders]
    */
-  logHeaderValidations(headerValidations) {
-    if (!this.options.isValidationEnabled() || !headerValidations || headerValidations.length === 0) {
-      return;
-    }
+  logHeaderValidations(headerValidations, responseHeaders) {
+    if (!this.options.isValidationEnabled()) return;
 
-    const totalWarnings = headerValidations.reduce((sum, item) => sum + item.warnings.length, 0);
+    const warningsList = Array.isArray(headerValidations) ? headerValidations : [];
+    const headerEntries = responseHeaders ? Object.entries(responseHeaders) : [];
+    if (warningsList.length === 0 && headerEntries.length === 0) return;
+
+    const total = warningsList.reduce((sum, item) => sum + item.warnings.length, 0);
     this.console.groupCollapsed(
-      `${this.options.loggingPrefix}HTTP response headers (${totalWarnings} ${totalWarnings === 1 ? "warning" : "warnings"})`,
+      `${this.options.loggingPrefix}HTTP response headers (${total} ${total === 1 ? "warning" : "warnings"})`,
     );
-    headerValidations.forEach(({ header, value, warnings, payload }) => {
-      const warningText = "\n" + warnings.map((warning) => `  ❌ ${warning}`).join("\n");
-      const body = `${value}${warningText}`;
+    for (const { header, value, warnings, payload } of warningsList) {
+      const label = `${header.replace(/%/g, "%%")}:`;
+      const body = `${value}\n${warnings.map((w) => `  ❌ ${w}`).join("\n")}`;
       if (payload && Object.keys(payload).length > 0) {
         const logPayload =
           typeof payload.expiry === "string" ? { ...payload, expiry: new Date(payload.expiry) } : payload;
-        this.console.warn(`${header}:`, body, logPayload);
+        this.console.warn(label, body, logPayload);
       } else {
-        this.console.warn(`${header}:`, body);
+        this.console.warn(label, body);
       }
-    });
+    }
+    for (const [header, values] of headerEntries) {
+      const lower = header.toLowerCase();
+      const label = `${header.replace(/%/g, "%%")}:`;
+      for (const value of values) {
+        const t = value.trim();
+        const covered = warningsList.some((item) => {
+          if (item.header.toLowerCase() !== lower) return false;
+          const w = item.value.trim();
+          return !w || !t ? w === t : w === t || t.includes(w) || w.includes(t);
+        });
+        if (!covered) this.console.log(label, value);
+      }
+    }
     this.console.groupEnd();
   }
 

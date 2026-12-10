@@ -1,0 +1,23 @@
+{
+  "name": "capo",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-09",
+  "build": {
+    "command": "npm --prefix ../../docs run build",
+  },
+  "observability": {
+    "enabled": true,
+  },
+  "routes": [
+    {
+      "pattern": "capo.rviscomi.dev",
+      "custom_domain": true,
+    },
+  ],
+  "assets": {
+    "directory": "../../docs/dist",
+    "html_handling": "force-trailing-slash",
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/api", "/api/*", "/auth", "/auth/*"],
+  },
+}

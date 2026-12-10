@@ -2,18 +2,54 @@
  * Cloudflare worker script for Capo.js:
  *
  * - Proxies requests ONLY from allowed origins using CORS.
- * - Accepts a POST request to `/auth` with `{ code, redirect_uri }` to exchange GitHub OAuth codes for access tokens.
- * - Accepts a `url` GET parameter to proxy HTML text responses from target sites.
+ * - Accepts a POST request to `/api/auth` (or `/auth`) with `{ code, redirect_uri }` to exchange GitHub OAuth codes for access tokens.
+ * - Accepts a `url` GET parameter on `/api` to proxy HTML text responses from target sites.
  */
 
-const ALLOWED_ORIGINS = [
-  "http://localhost:3000",
-  "http://localhost:4321",
+const ALLOWED_ORIGINS = new Set([
+  "https://capo.rviscomi.dev",
   "https://rviscomi.github.io",
   "https://dash.cloudflare.com",
-];
+]);
 
-const ALLOWED_AUTH_ORIGINS = ["http://localhost:3000", "http://localhost:4321", "https://rviscomi.github.io"];
+const ALLOWED_AUTH_ORIGINS = new Set(["https://capo.rviscomi.dev", "https://rviscomi.github.io"]);
+
+/**
+ * Check whether an origin is a local HTTP development server (`localhost` or `127.0.0.1` on any port).
+ * @param {string} origin
+ * @returns {boolean}
+ */
+function isLocalDevOrigin(origin) {
+  if (!origin || origin === "null") {
+    return false;
+  }
+  try {
+    const parsed = new URL(origin);
+    return (
+      parsed.origin === origin &&
+      parsed.protocol === "http:" &&
+      (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * @param {string} origin
+ * @returns {boolean}
+ */
+function isAllowedOrigin(origin) {
+  return ALLOWED_ORIGINS.has(origin) || isLocalDevOrigin(origin);
+}
+
+/**
+ * @param {string} origin
+ * @returns {boolean}
+ */
+function isAllowedAuthOrigin(origin) {
+  return ALLOWED_AUTH_ORIGINS.has(origin) || isLocalDevOrigin(origin);
+}
 
 const MAX_REDIRECTS = 5;
 const MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MB
@@ -639,7 +675,7 @@ class CorsResponse extends Response {
   constructor(origin, body, options = {}) {
     /** @type {Record<string, string>} */
     let cors = { Vary: "Origin" };
-    const isAllowed = ALLOWED_ORIGINS.includes(origin);
+    const isAllowed = isAllowedOrigin(origin);
     if (isAllowed) {
       cors["Access-Control-Allow-Origin"] = origin;
     }
@@ -672,19 +708,21 @@ export default {
  */
 async function handleRequest(request, env) {
   const url = new URL(request.url);
-  const origin = request.headers.get("origin") || "";
+  const rawOrigin = request.headers.get("origin") || "";
+  const isSameOriginFetch = request.headers.get("sec-fetch-site") === "same-origin";
+  const origin = rawOrigin || (isSameOriginFetch ? url.origin : "");
   const pathname = url.pathname.replace(/\/$/, ""); // Normalize trailing slashes
 
-  if (!ALLOWED_ORIGINS.includes(origin)) {
+  if (!isAllowedOrigin(origin)) {
     return new CorsResponse(origin, JSON.stringify({ error: "Forbidden origin" }), {
       status: 403,
       headers: { "Content-Type": "application/json" },
     });
   }
 
-  // Handle OAuth code exchange (/auth)
-  if (pathname === "/auth") {
-    if (!ALLOWED_AUTH_ORIGINS.includes(origin)) {
+  // Handle OAuth code exchange (/api/auth or /auth)
+  if (pathname === "/api/auth" || pathname === "/auth") {
+    if (!isAllowedAuthOrigin(origin)) {
       return new CorsResponse(origin, JSON.stringify({ error: "Forbidden origin" }), {
         status: 403,
         headers: { "Content-Type": "application/json" },
@@ -788,7 +826,14 @@ async function handleRequest(request, env) {
     }
   }
 
-  // Original proxy handler (?url=...)
+  // Proxy handler (/api with ?url=...)
+  if (pathname !== "/api") {
+    return new CorsResponse(origin, JSON.stringify({ error: "Not Found" }), {
+      status: 404,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
   const target = url.searchParams.get("url");
   if (!target) {
     return new CorsResponse(origin, "Missing `url` parameter", { status: 400 });
@@ -903,7 +948,7 @@ async function handleRequest(request, env) {
  */
 async function handleOptions(request) {
   const origin = request.headers.get("origin") || "";
-  const isAllowed = ALLOWED_ORIGINS.includes(origin);
+  const isAllowed = isAllowedOrigin(origin);
   const requestMethod = request.headers.get("Access-Control-Request-Method");
   const requestHeaders = request.headers.get("Access-Control-Request-Headers");
 

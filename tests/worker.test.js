@@ -34,7 +34,7 @@ test("Worker - OPTIONS preflight", async (t) => {
   });
 
   await t.test("allows preflight without Access-Control-Request-Headers", async () => {
-    const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com", {
+    const request = new Request("http://localhost/api?url=https%3A%2F%2Fexample.com", {
       method: "OPTIONS",
       headers: {
         Origin: "http://localhost:3000",
@@ -287,9 +287,9 @@ test("Worker - /auth endpoint", async (t) => {
   });
 });
 
-test("Worker - proxy endpoint (?url=...)", async (t) => {
+test("Worker - proxy endpoint (/api?url=...)", async (t) => {
   await t.test("returns 400 when url parameter is missing", async () => {
-    const request = new Request("http://localhost/", {
+    const request = new Request("http://localhost/api", {
       headers: { Origin: "http://localhost:3000" },
     });
     const response = await worker.fetch(request, {});
@@ -308,12 +308,12 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
     };
 
     try {
-      const reqNoOrigin = new Request("http://localhost/?url=https%3A%2F%2Fexample.com");
+      const reqNoOrigin = new Request("http://localhost/api?url=https%3A%2F%2Fexample.com");
       const resNoOrigin = await worker.fetch(reqNoOrigin, {});
       assert.equal(resNoOrigin.status, 403);
       assert.equal(fetchCalled, false);
 
-      const reqBadOrigin = new Request("http://localhost/?url=https%3A%2F%2Fexample.com", {
+      const reqBadOrigin = new Request("http://localhost/api?url=https%3A%2F%2Fexample.com", {
         headers: { Origin: "https://evil.example" },
       });
       const resBadOrigin = await worker.fetch(reqBadOrigin, {});
@@ -350,7 +350,7 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
       "https://user:pass@example.com/",
     ];
     for (const target of blocked) {
-      const request = new Request(`http://localhost/?url=${encodeURIComponent(target)}`, {
+      const request = new Request(`http://localhost/api?url=${encodeURIComponent(target)}`, {
         headers: { Origin: "http://localhost:3000" },
       });
       const response = await worker.fetch(request, {});
@@ -389,7 +389,7 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
     };
 
     try {
-      const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com", {
+      const request = new Request("http://localhost/api?url=https%3A%2F%2Fexample.com", {
         headers: { Origin: "http://localhost:3000" },
       });
       const response = await worker.fetch(request, {});
@@ -421,7 +421,7 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
     };
 
     try {
-      const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com", {
+      const request = new Request("http://localhost/api?url=https%3A%2F%2Fexample.com", {
         headers: { Origin: "http://localhost:3000" },
       });
       const response = await worker.fetch(request, {});
@@ -446,7 +446,7 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
     };
 
     try {
-      const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com", {
+      const request = new Request("http://localhost/api?url=https%3A%2F%2Fexample.com", {
         headers: { Origin: "http://localhost:3000" },
       });
       const response = await worker.fetch(request, {});
@@ -467,7 +467,7 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
     };
 
     try {
-      const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com", {
+      const request = new Request("http://localhost/api?url=https%3A%2F%2Fexample.com", {
         headers: { Origin: "http://localhost:3000" },
       });
       const response = await worker.fetch(request, {});
@@ -487,7 +487,7 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
     };
 
     try {
-      const request = new Request(`http://localhost/?url=${encodeURIComponent("https://[2606:4700:4700::1111]/")}`, {
+      const request = new Request(`http://localhost/api?url=${encodeURIComponent("https://[2606:4700:4700::1111]/")}`, {
         headers: { Origin: "http://localhost:3000" },
       });
       const response = await worker.fetch(request, {});
@@ -518,7 +518,7 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
     };
 
     try {
-      const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com", {
+      const request = new Request("http://localhost/api?url=https%3A%2F%2Fexample.com", {
         headers: { Origin: "http://localhost:3000" },
       });
       const response = await worker.fetch(request, {});
@@ -542,7 +542,7 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
       };
 
       try {
-        const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com", {
+        const request = new Request("http://localhost/api?url=https%3A%2F%2Fexample.com", {
           headers: { Origin: "http://localhost:3000" },
         });
         const response = await worker.fetch(request, {});
@@ -566,7 +566,7 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
     };
 
     try {
-      const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com", {
+      const request = new Request("http://localhost/api?url=https%3A%2F%2Fexample.com", {
         headers: { Origin: "http://localhost:3000" },
       });
       const response = await worker.fetch(request, {});
@@ -614,7 +614,7 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
     };
 
     try {
-      const request = new Request("http://localhost/?url=https%3A%2F%2Fhtml.spec.whatwg.org%2F", {
+      const request = new Request("http://localhost/api?url=https%3A%2F%2Fhtml.spec.whatwg.org%2F", {
         headers: { Origin: "http://localhost:3000" },
       });
       const response = await worker.fetch(request, {});
@@ -725,7 +725,7 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
     };
 
     try {
-      const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com", {
+      const request = new Request("http://localhost/api?url=https%3A%2F%2Fexample.com", {
         headers: { Origin: "http://localhost:3000" },
       });
       const response = await worker.fetch(request, {});
@@ -746,7 +746,7 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
     };
 
     try {
-      const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com", {
+      const request = new Request("http://localhost/api?url=https%3A%2F%2Fexample.com", {
         headers: { Origin: "http://localhost:3000" },
       });
       const response = await worker.fetch(request, {});
@@ -765,7 +765,7 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
     };
 
     try {
-      const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com", {
+      const request = new Request("http://localhost/api?url=https%3A%2F%2Fexample.com", {
         headers: { Origin: "http://localhost:3000" },
       });
       const response = await worker.fetch(request, {});
@@ -784,7 +784,7 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
     };
 
     try {
-      const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com", {
+      const request = new Request("http://localhost/api?url=https%3A%2F%2Fexample.com", {
         headers: { Origin: "http://localhost:3000" },
       });
       const response = await worker.fetch(request, {});
@@ -824,7 +824,7 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
       };
 
       try {
-        const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com&format=json", {
+        const request = new Request("http://localhost/api?url=https%3A%2F%2Fexample.com&format=json", {
           headers: { Origin: "http://localhost:3000" },
         });
         const response = await worker.fetch(request, {});
@@ -856,7 +856,7 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
     };
 
     try {
-      const request = new Request("http://localhost/?url=https%3A%2F%2Fexample.com&format=json", {
+      const request = new Request("http://localhost/api?url=https%3A%2F%2Fexample.com&format=json", {
         headers: { Origin: "http://localhost:3000" },
       });
       const response = await worker.fetch(request, {});
@@ -865,5 +865,103 @@ test("Worker - proxy endpoint (?url=...)", async (t) => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+
+  await t.test("supports /api endpoint with same-origin Sec-Fetch-Site and capo.rviscomi.dev origin", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => {
+      return new Response("<html><head></head></html>", {
+        status: 200,
+        headers: { "Content-Type": "text/html" },
+      });
+    };
+
+    try {
+      const sameOriginReq = new Request("https://capo.rviscomi.dev/api?url=https%3A%2F%2Fexample.com&format=json", {
+        headers: { "Sec-Fetch-Site": "same-origin" },
+      });
+      const sameOriginRes = await worker.fetch(sameOriginReq, {});
+      assert.equal(sameOriginRes.status, 200);
+      assert.equal(sameOriginRes.headers.get("Content-Type"), "application/json;charset=utf-8");
+
+      const unknownRes = await worker.fetch(
+        new Request("https://capo.rviscomi.dev/api/unknown", {
+          headers: { Origin: "https://capo.rviscomi.dev" },
+        }),
+        {},
+      );
+      assert.equal(unknownRes.status, 404);
+
+      const retiredRootRes = await worker.fetch(
+        new Request("https://capo.rviscomi.dev/?url=https%3A%2F%2Fexample.com", {
+          headers: { Origin: "https://capo.rviscomi.dev" },
+        }),
+        {},
+      );
+      assert.equal(retiredRootRes.status, 404);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  await t.test(
+    "allows local dev origins on any port (wrangler dev / custom worktree ports) and rejects spoofed hosts",
+    async () => {
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = async () => {
+        return new Response("<html><head></head></html>", {
+          status: 200,
+          headers: { "Content-Type": "text/html" },
+        });
+      };
+
+      try {
+        for (const devOrigin of ["http://localhost:8787", "http://127.0.0.1:8787", "http://localhost:4325"]) {
+          const sameOriginRes = await worker.fetch(
+            new Request(`${devOrigin}/api?url=https%3A%2F%2Fexample.com&format=json`, {
+              headers: { "Sec-Fetch-Site": "same-origin" },
+            }),
+            {},
+          );
+          assert.equal(sameOriginRes.status, 200, `Expected 200 for same-origin ${devOrigin}`);
+
+          const corsRes = await worker.fetch(
+            new Request("https://capo.rviscomi.dev/api?url=https%3A%2F%2Fexample.com", {
+              headers: { Origin: devOrigin },
+            }),
+            {},
+          );
+          assert.equal(corsRes.status, 200, `Expected 200 for CORS Origin ${devOrigin}`);
+          assert.equal(corsRes.headers.get("Access-Control-Allow-Origin"), devOrigin);
+        }
+
+        for (const spoofedOrigin of ["http://localhost.evil.example", "https://localhost:8787", "null"]) {
+          const res = await worker.fetch(
+            new Request("https://capo.rviscomi.dev/api?url=https%3A%2F%2Fexample.com", {
+              headers: { Origin: spoofedOrigin },
+            }),
+            {},
+          );
+          assert.equal(res.status, 403, `Expected 403 for spoofed origin ${spoofedOrigin}`);
+        }
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    },
+  );
+
+  await t.test("supports /api/auth endpoint for capo.rviscomi.dev origin", async () => {
+    const request = new Request("https://capo.rviscomi.dev/api/auth", {
+      method: "POST",
+      headers: {
+        Origin: "https://capo.rviscomi.dev",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ redirect_uri: "https://capo.rviscomi.dev/user/demo/" }),
+    });
+    const response = await worker.fetch(request, {});
+    assert.equal(response.status, 400);
+    const body = await response.json();
+    assert.deepEqual(body, { error: "Missing code" });
   });
 });

@@ -4,9 +4,9 @@ import { compareDocIds, formatDocUrl, formatEntry, renderLlmsTxt } from "../src/
 describe("llms.txt generator", () => {
   describe("formatDocUrl", () => {
     it("formats index and empty ids to the base root URL", () => {
-      const site = new URL("https://rviscomi.github.io");
-      expect(formatDocUrl("index", site, "/capo.js")).toBe("https://rviscomi.github.io/capo.js/");
-      expect(formatDocUrl("", site, "/capo.js/")).toBe("https://rviscomi.github.io/capo.js/");
+      const site = new URL("https://capo.rviscomi.dev");
+      expect(formatDocUrl("index", site)).toBe("https://capo.rviscomi.dev/");
+      expect(formatDocUrl("", site, "/")).toBe("https://capo.rviscomi.dev/");
     });
 
     it("normalizes leading and trailing slashes in ids and base", () => {
@@ -17,9 +17,7 @@ describe("llms.txt generator", () => {
     });
 
     it("falls back to the default origin when site is undefined", () => {
-      expect(formatDocUrl("user/validation", undefined, "/capo.js")).toBe(
-        "https://rviscomi.github.io/capo.js/user/validation/",
-      );
+      expect(formatDocUrl("user/validation", undefined)).toBe("https://capo.rviscomi.dev/user/validation/");
     });
   });
 
@@ -33,21 +31,19 @@ describe("llms.txt generator", () => {
             description: "  Learn how capo.js\n  classifies   elements.  ",
           },
         },
-        new URL("https://rviscomi.github.io"),
-        "/capo.js",
+        new URL("https://capo.rviscomi.dev"),
       );
       expect(entry).toBe(
-        "- [The rules of capo.js](https://rviscomi.github.io/capo.js/user/rules/): Learn how capo.js classifies elements.",
+        "- [The rules of capo.js](https://capo.rviscomi.dev/user/rules/): Learn how capo.js classifies elements.",
       );
     });
 
     it("omits the colon when description is missing or blank", () => {
       const entry = formatEntry(
         { id: "user/demo", data: { title: "Demo", description: "   " } },
-        new URL("https://rviscomi.github.io"),
-        "/capo.js",
+        new URL("https://capo.rviscomi.dev"),
       );
-      expect(entry).toBe("- [Demo](https://rviscomi.github.io/capo.js/user/demo/)");
+      expect(entry).toBe("- [Demo](https://capo.rviscomi.dev/user/demo/)");
     });
   });
 
@@ -73,7 +69,7 @@ describe("llms.txt generator", () => {
           { id: "user/validation", data: { title: "Validation", description: "Validate head." } },
           { id: "user/quick-start", data: { title: "Quick start", description: "Get started." } },
         ],
-        { site: new URL("https://rviscomi.github.io"), base: "/capo.js" },
+        { site: new URL("https://capo.rviscomi.dev") },
       );
 
       expect(output).toContain("## User guides");
@@ -86,14 +82,13 @@ describe("llms.txt generator", () => {
 
     it("includes Other section when uncategorized docs exist and omits empty sections", () => {
       const output = renderLlmsTxt([{ id: "changelog", data: { title: "Changelog", description: "Release notes." } }], {
-        site: new URL("https://rviscomi.github.io"),
-        base: "/capo.js",
+        site: new URL("https://capo.rviscomi.dev"),
       });
 
       expect(output).not.toContain("## User guides");
       expect(output).not.toContain("## Developer guides");
       expect(output).toContain("## Other");
-      expect(output).toContain("- [Changelog](https://rviscomi.github.io/capo.js/changelog/): Release notes.");
+      expect(output).toContain("- [Changelog](https://capo.rviscomi.dev/changelog/): Release notes.");
     });
   });
 });

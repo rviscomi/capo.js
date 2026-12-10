@@ -553,6 +553,96 @@ describe("IO", () => {
       assert.strictEqual(calls.groupEnd, 1);
     });
 
+    it("should log clean response headers without printf format-string injection when responseHeaders are provided", () => {
+      /** @type {{ groupCollapsed: any[][], log: any[][], warn: any[][], groupEnd: number }} */
+      const calls = { groupCollapsed: [], log: [], warn: [], groupEnd: 0 };
+      const output = {
+        log: (/** @type {any[]} */ ...args) => calls.log.push(args),
+        warn: (/** @type {any[]} */ ...args) => calls.warn.push(args),
+        groupCollapsed: (/** @type {any[]} */ ...args) => calls.groupCollapsed.push(args),
+        groupEnd: () => {
+          calls.groupEnd++;
+        },
+      };
+      const io = new IO(null, new Options(), output);
+
+      io.logHeaderValidations([], {
+        "content-type": ["text/html; charset=UTF-8"],
+        link: ["</caf%c3%a9.css>; rel=preload; as=style"],
+        age: ["3304"],
+      });
+
+      assert.strictEqual(calls.groupCollapsed.length, 1);
+      assert.ok(calls.groupCollapsed[0][0].includes("HTTP response headers (0 warnings)"));
+      assert.strictEqual(calls.warn.length, 0);
+      assert.deepStrictEqual(calls.log, [
+        ["content-type:", "text/html; charset=UTF-8"],
+        ["link:", "</caf%c3%a9.css>; rel=preload; as=style"],
+        ["age:", "3304"],
+      ]);
+      assert.strictEqual(calls.groupEnd, 1);
+
+      // Should log nothing when neither warnings nor responseHeaders are present
+      const emptyCalls = { groupCollapsed: 0, log: 0, warn: 0, groupEnd: 0 };
+      const emptyIo = new IO(null, new Options(), {
+        log: () => emptyCalls.log++,
+        warn: () => emptyCalls.warn++,
+        groupCollapsed: () => emptyCalls.groupCollapsed++,
+        groupEnd: () => emptyCalls.groupEnd++,
+      });
+      emptyIo.logHeaderValidations([]);
+      assert.deepStrictEqual(emptyCalls, { groupCollapsed: 0, log: 0, warn: 0, groupEnd: 0 });
+    });
+
+    it("should log both warning headers and remaining clean responseHeaders without duplicating warned headers", () => {
+      /** @type {{ groupCollapsed: any[][], log: any[][], warn: any[][], groupEnd: number }} */
+      const calls = { groupCollapsed: [], log: [], warn: [], groupEnd: 0 };
+      const output = {
+        log: (/** @type {any[]} */ ...args) => calls.log.push(args),
+        warn: (/** @type {any[]} */ ...args) => calls.warn.push(args),
+        groupCollapsed: (/** @type {any[]} */ ...args) => calls.groupCollapsed.push(args),
+        groupEnd: () => {
+          calls.groupEnd++;
+        },
+      };
+      const io = new IO(null, new Options(), output);
+
+      io.logHeaderValidations(
+        [
+          {
+            ruleId: "no-x-powered-by",
+            header: "X-Powered-By",
+            value: "Express",
+            warnings: ["Remove X-Powered-By header."],
+          },
+          {
+            ruleId: "valid-link-header",
+            header: "Link",
+            value: "</bad.js>; rel=preload",
+            warnings: ['Missing "as" parameter.'],
+          },
+        ],
+        {
+          "content-type": ["text/html; charset=UTF-8"],
+          "x-powered-by": ["Express"],
+          link: ["</bad.js>; rel=preload", "</good.css>; rel=preload; as=style"],
+          age: ["120"],
+        },
+      );
+
+      assert.strictEqual(calls.groupCollapsed.length, 1);
+      assert.ok(calls.groupCollapsed[0][0].includes("HTTP response headers (2 warnings)"));
+      assert.strictEqual(calls.warn.length, 2);
+      assert.strictEqual(calls.warn[0][0], "X-Powered-By:");
+      assert.strictEqual(calls.warn[1][0], "Link:");
+      assert.deepStrictEqual(calls.log, [
+        ["content-type:", "text/html; charset=UTF-8"],
+        ["link:", "</good.css>; rel=preload; as=style"],
+        ["age:", "120"],
+      ]);
+      assert.strictEqual(calls.groupEnd, 1);
+    });
+
     it("should fall back to document.head when static fetch returns HTTP 403/404 HTML or non-HTML content-type", async () => {
       const { document } = createDocument(
         '<title>Live Page</title><meta name="viewport" content="width=device-width">',
