@@ -31,7 +31,7 @@ In some cases, the static `<head>` can't be evaluated. For example, some pages h
 
 > _Unable to parse the static (server-rendered) `<head>`. Falling back to document.head_
 
-In a very small number of [cases](https://github.com/rviscomi/issues/31), getting the static `<head>` might cause the page to crash without falling back. If this affects you, you can explicitly set the `preferredAssessmentMode` parameter to `"dynamic"` to force capo.js to use dynamic evaluation.
+In a very small number of [cases](https://github.com/rviscomi/capo.js/issues/31), getting the static `<head>` might cause the page to crash without falling back. If this affects you, you can explicitly set the `preferredAssessmentMode` parameter to `"dynamic"` to force capo.js to use dynamic evaluation.
 :::
 
 To use static evaluation, omit the `preferredAssessmentMode` parameter, or explicitly set it to `"static"`.
