@@ -2,12 +2,16 @@
  * @typedef {import('../adapters/adapter.js').AdapterInterface} AdapterInterface
  */
 
-/** @type {Record<string, number>} */
 export const ElementWeights = {
   META: 10,
   TITLE: 9,
   PRECONNECT: 8,
   ASYNC_SCRIPT: 7,
+  /**
+   * @deprecated Scheduled for removal in v3.0.0 (https://github.com/rviscomi/capo.js/issues/162).
+   * Inline `<style>` elements will be weighted as `SYNC_STYLES`, and `@import` rules in `<style>`
+   * are flagged as a validation warning instead.
+   */
   IMPORT_STYLES: 6,
   SYNC_SCRIPT: 5,
   SYNC_STYLES: 4,
@@ -329,6 +333,9 @@ export function isAsyncScript(element, adapter) {
 
 /**
  * Check if element is a style element containing CSS import rules
+ * @deprecated Scheduled for removal in v3.0.0 (https://github.com/rviscomi/capo.js/issues/162).
+ * Inline `<style>` elements will be weighted as `SYNC_STYLES`, and `@import` rules in `<style>`
+ * are flagged as a validation warning instead.
  * @param {any} element
  * @param {AdapterInterface} adapter
  * @returns {boolean}
@@ -527,7 +534,7 @@ export function isMetaCSP(element, adapter) {
   return httpEquivLower === "content-security-policy" || httpEquivLower === "content-security-policy-report-only";
 }
 
-/** @type {Record<string, (element: any, adapter: AdapterInterface) => boolean>} */
+/** @type {Record<Exclude<keyof typeof ElementWeights, "OTHER">, (element: any, adapter: AdapterInterface) => boolean>} */
 export const ElementDetectors = {
   META: isMeta,
   TITLE: isTitle,
@@ -550,7 +557,7 @@ export const ElementDetectors = {
 export function getWeight(element, adapter) {
   for (let [id, detector] of Object.entries(ElementDetectors)) {
     if (detector(element, adapter)) {
-      return ElementWeights[id];
+      return ElementWeights[/** @type {keyof typeof ElementWeights} */ (id)];
     }
   }
 
