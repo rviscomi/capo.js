@@ -682,6 +682,8 @@ describe("HTML spec validation rules", () => {
         '@layer base { body { margin: 0; } } @import url("late.css");',
         '@media (min-width: 600px) { @import url("desktop.css"); }',
         '@font-face { font-family: X; src: url("x.woff2"); } @import "after-font.css";',
+        '@import url("a.css") { body { color: red; } }',
+        '@import url("first.css"); body { margin: 0; } @import url("second.css");',
       ]) {
         const el = createElement(`<style>${css}</style>`);
         assert.strictEqual(hasValidationWarning(el, adapter), true, `Expected warning for: ${css}`);
@@ -712,12 +714,32 @@ describe("HTML spec validation rules", () => {
       assert.strictEqual(nonCssRes.warnings?.length, 1);
       assert.ok(nonCssRes.warnings?.[0].includes("non-conforming"));
 
-      // Commented-out @import should not count as a URL-fetching <style> before <base href> or <meta name="referrer">
-      const { head } = createDocument(
-        '<style>/* @import "old.css"; */ body { margin: 0; }</style><base href="/app/"><meta name="referrer" content="no-referrer">',
+      // Commented-out, non-CSS, or ignored-only @import should not count as a URL-fetching <style> before <base href> or <meta name="referrer">
+      for (const styleTag of [
+        '<style>/* @import "old.css"; */ body { margin: 0; }</style>',
+        '<style type="text/less">@import "mixins.less";</style>',
+        '<style>body { margin: 0; } @import "late.css";</style>',
+        '<style>@import url("a.css") { body { color: red; } }</style>',
+      ]) {
+        const { head } = createDocument(`${styleTag}<base href="/app/"><meta name="referrer" content="no-referrer">`);
+        assert.strictEqual(
+          hasValidationWarning(head.querySelector("base"), adapter),
+          false,
+          `Unexpected <base> warning for: ${styleTag}`,
+        );
+        assert.strictEqual(
+          hasValidationWarning(head.querySelector("meta"), adapter),
+          false,
+          `Unexpected <meta> warning for: ${styleTag}`,
+        );
+      }
+
+      // Mixed valid + misplaced @import still fetches the valid @import and should flag <base href> / <meta name="referrer">
+      const { head: mixedHead } = createDocument(
+        '<style>@import "first.css"; body { margin: 0; } @import "second.css";</style><base href="/app/"><meta name="referrer" content="no-referrer">',
       );
-      assert.strictEqual(hasValidationWarning(head.querySelector("base"), adapter), false);
-      assert.strictEqual(hasValidationWarning(head.querySelector("meta"), adapter), false);
+      assert.strictEqual(hasValidationWarning(mixedHead.querySelector("base"), adapter), true);
+      assert.strictEqual(hasValidationWarning(mixedHead.querySelector("meta"), adapter), true);
     });
   });
 });

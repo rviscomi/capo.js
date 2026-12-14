@@ -2,7 +2,7 @@ import { getRelTokens, getScriptKind, isEffectivePreload, isMetaCSP, isOriginTri
 import { isContentType } from "./content-type.js";
 import { isDefaultStyle } from "./default-style.js";
 import { isMetaTextScale } from "./text-scale.js";
-import { inspectCssImports } from "./style.js";
+import { inspectCssImports, isCssStyle } from "./style.js";
 import { isMetaViewport } from "./viewport.js";
 
 /**
@@ -88,7 +88,7 @@ function initiatesSubresourceFetch(element, adapter) {
     return false;
   }
   if (tagName === "style") {
-    return inspectCssImports(adapter.getTextContent(element)).hasImport;
+    return isCssStyle(element, adapter) && inspectCssImports(adapter.getTextContent(element)).hasEffectiveImport;
   }
   if (tagName === "noscript") {
     return adapter.getChildren(element).some((child) => initiatesSubresourceFetch(child, adapter));

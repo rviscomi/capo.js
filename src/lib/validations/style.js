@@ -3,19 +3,22 @@
  * @typedef {import('../validation.js').CustomValidationResult} CustomValidationResult
  */
 
+const AT_NAME_RE = /[a-zA-Z_-][a-zA-Z0-9_-]*/y;
+
 /**
  * Scan CSS text for `@import` at-rules (ignoring comments, strings, escapes, and
  * parenthesized/bracketed tokens) and check if any `@import` is misplaced (after other
  * rules besides `@charset` / empty `@layer` statements, or nested inside `{ ... }`).
  *
  * @param {string} cssText
- * @returns {{ hasImport: boolean, hasIgnoredImport: boolean }}
+ * @returns {{ hasImport: boolean, hasEffectiveImport: boolean, hasIgnoredImport: boolean }}
  */
 export function inspectCssImports(cssText) {
   let hasImport = false;
+  let hasEffectiveImport = false;
   let hasIgnoredImport = false;
   if (!cssText || !/@import/i.test(cssText)) {
-    return { hasImport, hasIgnoredImport };
+    return { hasImport, hasEffectiveImport, hasIgnoredImport };
   }
 
   const len = cssText.length;
@@ -102,7 +105,10 @@ export function inspectCssImports(cssText) {
 
     if (parenDepth === 0 && bracketDepth === 0) {
       if (ch === ";") {
-        if (braceDepth === 0) pendingTopAt = null;
+        if (braceDepth === 0) {
+          if (pendingTopAt === "import") hasEffectiveImport = true;
+          pendingTopAt = null;
+        }
         atStatementStart = true;
         i++;
         continue;
@@ -128,15 +134,19 @@ export function inspectCssImports(cssText) {
       }
 
       if (ch === "@" && atStatementStart) {
-        const match = cssText.slice(i + 1).match(/^[a-zA-Z_-][a-zA-Z0-9_-]*/);
+        AT_NAME_RE.lastIndex = i + 1;
+        const match = AT_NAME_RE.exec(cssText);
         const atName = match ? match[0].toLowerCase() : "";
         i += 1 + (match ? match[0].length : 0);
         atStatementStart = false;
 
         if (atName === "import") {
           hasImport = true;
-          if (braceDepth > 0 || seenDisallowingRule) hasIgnoredImport = true;
-          if (braceDepth === 0) pendingTopAt = "import";
+          if (braceDepth > 0 || seenDisallowingRule) {
+            hasIgnoredImport = true;
+          } else {
+            pendingTopAt = "import";
+          }
         } else if (braceDepth === 0) {
           if ((atName === "charset" || atName === "layer") && !seenDisallowingRule) {
             pendingTopAt = atName;
@@ -153,7 +163,25 @@ export function inspectCssImports(cssText) {
     i++;
   }
 
-  return { hasImport, hasIgnoredImport };
+  if (pendingTopAt === "import") {
+    hasEffectiveImport = true;
+  }
+
+  return { hasImport, hasEffectiveImport, hasIgnoredImport };
+}
+
+/**
+ * Check whether a `<style>` element contains CSS (no `type` attribute, empty `type`, or `type="text/css"`).
+ * @param {any} element
+ * @param {AdapterInterface} adapter
+ * @returns {boolean}
+ */
+export function isCssStyle(element, adapter) {
+  if (!adapter.hasAttribute(element, "type")) {
+    return true;
+  }
+  const normalizedType = (adapter.getAttribute(element, "type") || "").trim().toLowerCase();
+  return normalizedType === "" || normalizedType === "text/css";
 }
 
 /**
@@ -173,7 +201,6 @@ export function isStyle(element, adapter) {
 export function validateStyle(element, adapter) {
   /** @type {string[]} */
   const warnings = [];
-  let isNonCssType = false;
 
   if (adapter.hasAttribute(element, "type")) {
     const rawType = adapter.getAttribute(element, "type") || "";
@@ -182,13 +209,10 @@ export function validateStyle(element, adapter) {
       warnings.push('The type="text/css" attribute on <style> is unnecessary and obsolete.');
     } else {
       warnings.push(`The type="${rawType}" attribute on <style> is obsolete and non-conforming.`);
-      if (normalizedType !== "") {
-        isNonCssType = true;
-      }
     }
   }
 
-  if (!isNonCssType) {
+  if (isCssStyle(element, adapter)) {
     const { hasImport, hasIgnoredImport } = inspectCssImports(adapter.getTextContent(element));
     if (hasImport) {
       warnings.push(
