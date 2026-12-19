@@ -4,6 +4,11 @@ import { JSDOM } from "jsdom";
 import { BrowserAdapter } from "../../src/adapters/browser.js";
 import { analyzeHead } from "../../src/analyzer.js";
 import { validateHeaders } from "../../src/lib/validations/http-headers.js";
+import {
+  KNOWN_CACHE_CONTROL_DIRECTIVES,
+  parseCacheControlHeader,
+  validateCacheControlHeader,
+} from "../../src/lib/validations/cache-control.js";
 
 /**
  * Create a synthetic Origin Trial token matching Chromium's binary v3 format.
@@ -419,6 +424,133 @@ describe("HTTP response header validations", () => {
       assert.strictEqual(aliasResult.headerValidations.length, 1);
       assert.ok(aliasResult.headerValidations[0].warnings[0].includes("UTF-8"));
       assert.ok(!aliasResult.customValidations.some((v) => v.warnings.some((w) => w.includes("Charset mismatch"))));
+    });
+  });
+
+  describe("Cache-Control response header", () => {
+    it("should accept valid Cache-Control headers without warnings", () => {
+      const validHeaders = [
+        "public, max-age=31536000, immutable",
+        "public, max-age=3600, stale-while-revalidate=86400",
+        "public, max-age=60, s-maxage=3600, stale-while-revalidate=86400, stale-if-error=86400",
+        "private, max-age=300",
+        "no-store",
+        "no-cache",
+        "no-cache, stale-if-error=86400",
+        "must-understand, no-store",
+        "must-understand, no-store, max-age=3600",
+        "max-age=0, must-revalidate",
+        "max-age=0, stale-while-revalidate=60",
+        'private="Set-Cookie", max-age=3600',
+        'no-cache="Set-Cookie", max-age=3600',
+        "no-transform",
+      ];
+
+      for (const value of validHeaders) {
+        const { headerValidations } = validateHeaders({ "Cache-Control": value });
+        assert.strictEqual(
+          headerValidations.length,
+          0,
+          `Expected no warnings for "${value}", got ${JSON.stringify(headerValidations)}`,
+        );
+      }
+    });
+
+    it("should flag empty, malformed, legacy IE, request-only, typo, and unknown directives", () => {
+      const empty = validateHeaders({ "Cache-Control": "   " });
+      assert.strictEqual(empty.headerValidations.length, 1);
+      assert.strictEqual(empty.headerValidations[0].ruleId, "valid-cache-control-header");
+      assert.ok(empty.headerValidations[0].warnings[0].includes("Empty Cache-Control"));
+
+      const badSyntax = validateCacheControlHeader(
+        'max-age=14_400, no-store=1, private="", post-check=0, only-if-cached, max-ag=60, bogus-dir',
+      );
+      assert.strictEqual(
+        badSyntax.directives.every((d) => d.diagnostic === "error"),
+        true,
+      );
+      assert.ok(badSyntax.warnings.some((w) => w.includes('Invalid Cache-Control directive "max-age"')));
+      assert.ok(badSyntax.warnings.some((w) => w.includes("no-store does not take a value")));
+      assert.ok(badSyntax.warnings.some((w) => w.includes("requires at least one header field name")));
+      assert.ok(badSyntax.warnings.some((w) => w.includes('Obsolete Cache-Control directive "post-check"')));
+      assert.ok(
+        badSyntax.warnings.some((w) => w.includes('Invalid response Cache-Control directive "only-if-cached"')),
+      );
+      assert.ok(badSyntax.warnings.some((w) => w.includes('Did you mean "max-age"?')));
+      assert.ok(badSyntax.warnings.some((w) => w.includes('Unrecognized Cache-Control directive "bogus-dir"')));
+    });
+
+    it("should flag conflicts, overrides, redundancies, and duplicate directives", () => {
+      const conflict = validateCacheControlHeader("public, private, s-maxage=3600, proxy-revalidate");
+      assert.ok(conflict.warnings.some((w) => w.includes("public and private contradict each other")));
+      assert.ok(conflict.warnings.some((w) => w.includes("private forbids shared caches from storing")));
+      assert.strictEqual(conflict.directives[0].diagnostic, "superseded");
+      assert.strictEqual(conflict.directives[2].diagnostic, "superseded");
+      assert.strictEqual(conflict.directives[3].diagnostic, "superseded");
+
+      const noStore = validateCacheControlHeader("no-store, public, max-age=3600, must-revalidate");
+      assert.ok(
+        noStore.warnings.some((w) =>
+          w.includes(
+            "no-store prevents all storage, overriding public and max-age and making must-revalidate redundant.",
+          ),
+        ),
+      );
+
+      const noCache = validateCacheControlHeader("no-cache, max-age=3600, must-revalidate");
+      assert.ok(
+        noCache.warnings.some((w) =>
+          w.includes("no-cache forces revalidation on every request even while max-age is set."),
+        ),
+      );
+      assert.ok(noCache.warnings.some((w) => w.includes("making must-revalidate redundant.")));
+
+      const dupConflict = validateCacheControlHeader("max-age=60, max-age=3600");
+      assert.ok(dupConflict.warnings.some((w) => w.includes("conflicting values")));
+      assert.strictEqual(dupConflict.directives[1].diagnostic, "superseded");
+
+      const dupIdentical = validateCacheControlHeader("public, public, max-age=60");
+      assert.ok(dupIdentical.warnings.some((w) => w.includes("duplicates are redundant")));
+    });
+
+    it("should flag missing recommended companion directives", () => {
+      const mu = validateCacheControlHeader("must-understand, max-age=3600");
+      assert.strictEqual(mu.directives[0].diagnostic, "warning");
+      assert.ok(mu.warnings.some((w) => w.includes("must-understand should be paired with no-store")));
+
+      const pubImm = validateCacheControlHeader("public, immutable");
+      assert.strictEqual(pubImm.directives[1].diagnostic, "warning");
+      assert.ok(pubImm.warnings.some((w) => w.includes("pair it with a positive max-age or s-maxage")));
+
+      const zeroImm = validateCacheControlHeader("max-age=0, immutable");
+      assert.strictEqual(zeroImm.directives[1].diagnostic, "warning");
+      assert.ok(zeroImm.warnings.some((w) => w.includes("has no effect with max-age=0")));
+
+      const swrAlone = validateCacheControlHeader("stale-while-revalidate=60, must-revalidate");
+      assert.strictEqual(swrAlone.directives[0].diagnostic, "warning");
+      assert.strictEqual(swrAlone.directives[1].diagnostic, "warning");
+      assert.ok(
+        swrAlone.warnings.some((w) =>
+          w.includes("stale-while-revalidate and must-revalidate only take effect once a response becomes stale"),
+        ),
+      );
+    });
+
+    it("should combine multiple Cache-Control headers per RFC 9110 §5.3 and parse quoted values", () => {
+      const { headerValidations } = validateHeaders([
+        ["Cache-Control", "public, max-age=3600"],
+        ["Cache-Control", "no-store"],
+      ]);
+      assert.strictEqual(headerValidations.length, 1);
+      assert.strictEqual(headerValidations[0].ruleId, "valid-cache-control-header");
+      assert.ok(headerValidations[0].warnings.some((w) => w.includes("no-store prevents all storage")));
+
+      const parsed = parseCacheControlHeader('private="Set-Cookie, Authorization", max-age="60"');
+      assert.strictEqual(parsed.directives.length, 2);
+      assert.strictEqual(parsed.directives[0].value, "Set-Cookie, Authorization");
+      assert.strictEqual(parsed.directives[0].quoted, true);
+      assert.strictEqual(parsed.directives[1].seconds, 60);
+      assert.ok(KNOWN_CACHE_CONTROL_DIRECTIVES.includes("must-understand"));
     });
   });
 });

@@ -23,6 +23,10 @@ export { analyzeHead, analyzeHeadWithOrdering, checkOrdering, getWeightCategory 
  * @typedef {import('./lib/validations/http-headers.js').HeaderValidation} HeaderValidation
  * @typedef {import('./lib/validations/http-headers.js').ValidateHeadersOptions} ValidateHeadersOptions
  * @typedef {import('./lib/validations/http-headers.js').ValidateHeadersResult} ValidateHeadersResult
+ * @typedef {import('./lib/validations/cache-control.js').CacheControlDiagnostic} CacheControlDiagnostic
+ * @typedef {import('./lib/validations/cache-control.js').CacheControlDirective} CacheControlDirective
+ * @typedef {import('./lib/validations/cache-control.js').ParseCacheControlResult} ParseCacheControlResult
+ * @typedef {import('./lib/validations/cache-control.js').ValidateCacheControlResult} ValidateCacheControlResult
  */
 
 // Rules API
@@ -56,6 +60,11 @@ export {
 } from "./lib/validation.js";
 export { normalizeHeaders } from "./lib/headers.js";
 export { validateHeaders } from "./lib/validations/http-headers.js";
+export {
+  KNOWN_CACHE_CONTROL_DIRECTIVES,
+  parseCacheControlHeader,
+  validateCacheControlHeader,
+} from "./lib/validations/cache-control.js";
 
 // Adapters
 export { BrowserAdapter } from "./adapters/browser.js";

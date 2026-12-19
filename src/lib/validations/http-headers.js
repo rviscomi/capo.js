@@ -19,6 +19,7 @@ import {
 } from "../headers.js";
 import { getRelTokens, VALID_PRELOAD_AS_DESTINATIONS } from "../rules.js";
 import { parseCSPDirectives, validateCSPDirectiveSyntax } from "./csp.js";
+import { validateCacheControlHeader } from "./cache-control.js";
 import { validateOriginTrialToken } from "./origin-trial.js";
 import { UNSUPPORTED_PRELOAD_AS } from "./preload.js";
 
@@ -632,6 +633,26 @@ function validateSpeculationRulesHeaders(values, docUrl, out) {
 }
 
 /**
+ * Validate `Cache-Control` HTTP response headers (RFC 9111 / RFC 8246 / RFC 5861).
+ * Multiple `Cache-Control` headers are combined per RFC 9110 §5.3.
+ *
+ * @param {string[]} values
+ * @param {HeaderValidation[]} out
+ */
+function validateCacheControlHeaders(values, out) {
+  const combinedValue = values.join(", ");
+  const { warnings } = validateCacheControlHeader(combinedValue);
+  if (warnings.length > 0) {
+    out.push({
+      ruleId: "valid-cache-control-header",
+      header: "Cache-Control",
+      value: combinedValue,
+      warnings,
+    });
+  }
+}
+
+/**
  * Validate `X-DNS-Prefetch-Control` HTTP header.
  *
  * @param {string[]} values
@@ -1169,6 +1190,10 @@ export function validateHeaders(headersInput, headNode = null, adapter = null, o
 
   if (normalized["speculation-rules"]) {
     validateSpeculationRulesHeaders(normalized["speculation-rules"], docUrl, headerValidations);
+  }
+
+  if (normalized["cache-control"]) {
+    validateCacheControlHeaders(normalized["cache-control"], headerValidations);
   }
 
   if (normalized["x-dns-prefetch-control"]) {
