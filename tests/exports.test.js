@@ -81,8 +81,14 @@ describe("Package Exports", () => {
     assert.ok(capo.getCustomValidations, "Should export getCustomValidations");
     assert.ok(capo.validateHeaders, "Should export validateHeaders from root");
     assert.ok(capo.normalizeHeaders, "Should export normalizeHeaders from root");
+    assert.ok(capo.parseCacheControlHeader, "Should export parseCacheControlHeader from root");
+    assert.ok(capo.validateCacheControlHeader, "Should export validateCacheControlHeader from root");
+    assert.ok(capo.KNOWN_CACHE_CONTROL_DIRECTIVES, "Should export KNOWN_CACHE_CONTROL_DIRECTIVES from root");
     assert.strictEqual(validationSubpath.validateHeaders, capo.validateHeaders);
     assert.strictEqual(validationSubpath.normalizeHeaders, capo.normalizeHeaders);
+    assert.strictEqual(validationSubpath.parseCacheControlHeader, capo.parseCacheControlHeader);
+    assert.strictEqual(validationSubpath.validateCacheControlHeader, capo.validateCacheControlHeader);
+    assert.strictEqual(validationSubpath.KNOWN_CACHE_CONTROL_DIRECTIVES, capo.KNOWN_CACHE_CONTROL_DIRECTIVES);
   });
 
   it("should export adapters", async () => {
@@ -259,8 +265,8 @@ describe("Package Exports", () => {
       shell: process.platform === "win32",
     });
     const [{ size, unpackedSize, files }] = JSON.parse(stdout);
-    const maxPacked = 100 * 1024;
-    const maxUnpacked = 650 * 1024;
+    const maxPacked = 115 * 1024;
+    const maxUnpacked = 700 * 1024;
     const maxFile = 50 * 1024;
 
     assert.ok(size <= maxPacked, `Packed size ${size} B exceeds limit of ${maxPacked} B`);

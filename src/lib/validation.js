@@ -20,6 +20,11 @@ import {
 } from "./validations/preload.js";
 export { normalizeHeaders } from "./headers.js";
 export { validateHeaders } from "./validations/http-headers.js";
+export {
+  KNOWN_CACHE_CONTROL_DIRECTIVES,
+  parseCacheControlHeader,
+  validateCacheControlHeader,
+} from "./validations/cache-control.js";
 
 /**
  * @typedef {import('./headers.js').HeadersInput} HeadersInput
@@ -27,6 +32,10 @@ export { validateHeaders } from "./validations/http-headers.js";
  * @typedef {import('./validations/http-headers.js').HeaderValidation} HeaderValidation
  * @typedef {import('./validations/http-headers.js').ValidateHeadersOptions} ValidateHeadersOptions
  * @typedef {import('./validations/http-headers.js').ValidateHeadersResult} ValidateHeadersResult
+ * @typedef {import('./validations/cache-control.js').CacheControlDiagnostic} CacheControlDiagnostic
+ * @typedef {import('./validations/cache-control.js').CacheControlDirective} CacheControlDirective
+ * @typedef {import('./validations/cache-control.js').ParseCacheControlResult} ParseCacheControlResult
+ * @typedef {import('./validations/cache-control.js').ValidateCacheControlResult} ValidateCacheControlResult
  */
 
 /**

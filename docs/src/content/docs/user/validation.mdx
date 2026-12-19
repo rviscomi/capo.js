@@ -324,6 +324,7 @@ Because browser DOM APIs do not expose the original navigation's response header
 ### HTTP-header-only checks
 
 - **`Content-Security-Policy-Report-Only`:** Runs shared CSP directive checks, flags ignored `sandbox` directives, and warns when neither `report-to` nor `report-uri` is present.
+- **`Cache-Control`:** Validates RFC 9111 / RFC 8246 / RFC 5861 syntax and semantics, flagging malformed `delta-seconds`, obsolete IE directives (`post-check`/`pre-check`), request-only directives in responses, typos and unknown directives, conflicts/overrides/redundancies (`public` + `private`, `no-store` overriding TTLs, `private` + `s-maxage`, `no-cache` + `max-age`/`must-revalidate`), duplicates, and missing companion directives (`must-understand` without `no-store`, `immutable` without positive freshness, and stale/revalidation directives without an explicit TTL).
 - **`Speculation-Rules`:** Validates RFC 8941 double-quoted string list syntax and URLs.
 - **`X-DNS-Prefetch-Control`:** Flags redundant `on` declarations, invalid values, and notes performance trade-offs for `off`.
 - **`Accept-CH` / `Critical-CH`:** Validates RFC 8941 unquoted HTTP token lists (allowing empty `Accept-CH` opt-outs), checks that `Critical-CH` tokens appear in `Accept-CH`, checks for HTTPS/trustworthy origins, and flags deprecated legacy hints (`DPR`, `Width`, `Viewport-Width`).
